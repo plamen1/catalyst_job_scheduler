@@ -44,7 +44,13 @@ flags, but does not resolve, whether that still matches Prime's own
 workflow once a push repeats rather than running once. Since v1 is
 recurring-only ([ADR-0005](docs/adr/0005-recurring-only-v1-defer-one-shot-and-run-now.md)),
 this is not one job shape among several — it is the only thing this
-tool does.
+tool does. All executions also run under one shared, CC-local master
+credential rather than per-operator identity — see
+[ADR-0006](docs/adr/0006-authentication-architecture-master-credential-and-helper-mediated-access.md).
+"Restricted to CLI templates only" is enforced by this tool's own
+root-mediated helper (a fixed verb allowlist), not by Catalyst Center's
+RBAC — Catalyst Center's own role system has no permission narrower
+than "Device Provision: Write" that reaches template deployment at all.
 
 ## Requirements
 
@@ -68,11 +74,22 @@ TODO once the role is built:
   `requirements.yml`'s collections, and the `pre-commit` git hook) in
   one step — **this is the step that actually activates
   `.pre-commit-config.yaml`'s checks on `git commit`/`git push`**.
-- Credentials: per-Catalyst-Center API credentials, vault-encrypted —
-  shape TBD alongside the role/netauto-registry wiring (one
-  `authentication/<name>.yml` per configured Catalyst Center, following
-  `aws_prefix_update`'s own `authentication/netbox_auth.yml` precedent,
-  is the likely shape but not yet built).
+- Credentials: **one CC-local master service credential per configured
+  Catalyst Center instance** — not AD-backed, not a per-operator
+  credential. Decided 2026-12-02, see
+  [docs/adr/0006-authentication-architecture-master-credential-and-helper-mediated-access.md](docs/adr/0006-authentication-architecture-master-credential-and-helper-mediated-access.md)
+  for the full reasoning (Catalyst Center has no stable personal API-key
+  concept; operators' real CC logins are AD-backed, which would make
+  per-operator storage break on AD's own rotation schedule and risk AD
+  lockouts; Catalyst Center's RBAC can't scope a role to "templates
+  only" either way, so a shared credential loses no real granularity).
+  Stored as a `systemd-creds`-encrypted, host-bound file — **not** the
+  existing shared `vault-readers` vault-password
+  (automation-design ADR-0005) — decrypted only by the root-mediated
+  sudo helper (ADR-0003/ADR-0006), which is the sole code path that
+  ever touches the decrypted secret, for both creation-time Catalyst
+  Center lookups and fire-time deploys alike. Operators are never
+  prompted for a Catalyst Center password. Not yet built.
 - Two-machine split: same as every sibling tool — `ansible-core`/
   `ansible-lint` don't run natively on Windows; schema/pytest work
   happens on the Windows dev machine, Ansible/Molecule work on a
@@ -204,6 +221,7 @@ roles/              TODO - not yet built (role skeleton, filter_plugins,
 - [docs/adr/0003-initial-job-account-and-ha-scoping.md](docs/adr/0003-initial-job-account-and-ha-scoping.md)
 - [docs/adr/0004-recurring-jobs-and-template-owned-switches.md](docs/adr/0004-recurring-jobs-and-template-owned-switches.md)
 - [docs/adr/0005-recurring-only-v1-defer-one-shot-and-run-now.md](docs/adr/0005-recurring-only-v1-defer-one-shot-and-run-now.md)
+- [docs/adr/0006-authentication-architecture-master-credential-and-helper-mediated-access.md](docs/adr/0006-authentication-architecture-master-credential-and-helper-mediated-access.md)
 - [docs/ROADMAP.md](docs/ROADMAP.md) — maturity tracked against
   [doc 10](https://github.com/plamen1/automation-design/blob/main/docs/10-implementation-roadmap.md)'s
   T1–T5 checkboxes.

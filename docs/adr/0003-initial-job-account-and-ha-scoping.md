@@ -13,7 +13,13 @@
   [ADR-0005](0005-recurring-only-v1-defer-one-shot-and-run-now.md)
   2026-12-02 — v1 supports only recurring jobs; this ADR's "run-now
   against an already-armed job id" bullet is moot until that deferred
-  feature returns.
+  feature returns. Further amended by
+  [ADR-0006](0006-authentication-architecture-master-credential-and-helper-mediated-access.md)
+  2026-12-02 — the root-mediated sudo helper's scope grows from "takes
+  only a validated job id and installs a fixed template unit" to also
+  mediating every live Catalyst Center API call through a fixed verb
+  allowlist, and holding the sole decryption path for the master
+  credential. This ADR's own body is left as the original record.
 - **Date:** 2026-10-26
 - **Owner:** see README.md's own Owner section (TODO once assigned).
 - **Relocated from `docs/ROADMAP.md`'s "Scoping decisions" section,
