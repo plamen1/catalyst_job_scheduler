@@ -1,0 +1,99 @@
+"""Job-id validation/generation and systemd timer/service unit-file
+rendering.
+
+docs/adr/0003: the root-mediated sudo helper (not built yet) "takes only
+a validated job id and installs a fixed template unit" - this module is
+that template and that validation, kept separate from the helper itself
+so it's testable without root, sudo, or a real systemd. The helper's own
+job (M3, not this module) is: validate a job id came from *this* module's
+generator (or re-validate its shape) before ever writing it into a path
+on disk, a unit name, or a command line.
+
+Fire-time process chain (docs/adr/0003 Decision/docs/adr/0006 Decision 4,
+settled here since no ADR had pinned down which account runs `fire`):
+the installed *timer* fires the *service*, which runs as `gnoc-service`
+(docs/adr/0001/0003's dedicated execution identity) - not root, and not
+`netauto-svc`. `systemd-creds decrypt` needs root when the host has no
+TPM (unverified for the real host - see docs/ROADMAP.md), so the service
+unit's `ExecStart=` re-escalates through `sudo` to the same root-mediated
+helper every creation-time call already goes through, via its own
+separate sudoers line scoped to the `fire` verb only (never a wildcard -
+see docs/adr/0006 Decision 5's fixed verb allowlist). This keeps exactly
+one process (the helper, running as root) ever calling
+`systemd-creds decrypt`, whether reached from an operator's interactive
+`netauto` invocation or from this unit at fire time.
+"""
+
+from __future__ import annotations
+
+import re
+import secrets
+
+# DNS-label-shaped: safe to embed in a unit name, a filesystem path
+# component, and a sudoers command-line pattern alike, without quoting.
+# Deliberately NOT accepting arbitrary text - a job id is a generated
+# identifier (see generate_job_id), never typed by an operator.
+_JOB_ID_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
+
+_JOB_ID_PREFIX = "cj-"
+
+
+def generate_job_id() -> str:
+    return _JOB_ID_PREFIX + secrets.token_hex(6)
+
+
+def validate_job_id(job_id: str) -> str:
+    if not _JOB_ID_PATTERN.match(job_id):
+        raise ValueError(
+            f"invalid job id {job_id!r} - expected a lowercase "
+            "alphanumeric/hyphen slug, as produced by generate_job_id()"
+        )
+    return job_id
+
+
+def service_unit_name(job_id: str) -> str:
+    return f"catalyst-job-{validate_job_id(job_id)}.service"
+
+
+def timer_unit_name(job_id: str) -> str:
+    return f"catalyst-job-{validate_job_id(job_id)}.timer"
+
+
+# {job_id}/{on_calendar}/{helper_path} are the ONLY substitutions this
+# template accepts (docs/adr/0003/0004) - job_id is validated above,
+# on_calendar is rendered by scheduling.calendar.render_on_calendar from
+# already-schema-validated Recurrence fields, and helper_path is a fixed,
+# deployment-time constant (never operator input) - no free-text operator
+# input ever reaches a unit file.
+_TIMER_UNIT_TEMPLATE = """[Unit]
+Description=catalyst_job_scheduler recurring job {job_id}
+
+[Timer]
+OnCalendar={on_calendar}
+Persistent=false
+Unit={service_unit}
+
+[Install]
+WantedBy=timers.target
+"""
+
+_SERVICE_UNIT_TEMPLATE = """[Unit]
+Description=catalyst_job_scheduler fire {job_id}
+
+[Service]
+Type=oneshot
+User=gnoc-service
+ExecStart=/usr/bin/sudo {helper_path} fire {job_id}
+"""
+
+
+def render_timer_unit(job_id: str, on_calendar: str) -> str:
+    validate_job_id(job_id)
+    return _TIMER_UNIT_TEMPLATE.format(
+        job_id=job_id, on_calendar=on_calendar, service_unit=service_unit_name(job_id)
+    )
+
+
+def render_service_unit(job_id: str, helper_path: str) -> str:
+    validate_job_id(job_id)
+    return _SERVICE_UNIT_TEMPLATE.format(job_id=job_id, helper_path=helper_path)

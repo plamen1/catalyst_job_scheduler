@@ -12,7 +12,7 @@ real-run finding will live in `docs/findings/<component>.md` once
 there's a real executor to find bugs in. This file points at those
 rather than narrating them.
 
-## Current maturity: pre-T1 — scoped and scaffolded, no role/executor yet (2026-10-28, scope revised 2026-12-02)
+## Current maturity: pre-T1 — M1 of 7 built (2026-10-28, scope revised 2026-12-02, build started 2026-12-03)
 
 This tool was scoped entirely through a design conversation before any
 Ansible role or Catalyst Center API integration was written (doc 11
@@ -46,9 +46,76 @@ loudly rather than silently accepted. `schema/models.py` and its tests,
 `schema/schema.json`, and README.md are updated to match (29 unit tests
 passing — peaked at 32 after ADR-0004, now 29 after ADR-0005 removed the
 manual/scheduled-trigger tests and added `extra="forbid"`/lead-time
-coverage; original 2026-10-28 baseline was 17). No executor exists yet,
-so none of this is wired to a real Catalyst Center or `netauto` yet —
-still pre-T1.
+coverage; original 2026-10-28 baseline was 17).
+
+Same day, the tool owner asked whether a `--request-approval`/
+`--override`/`--request-id` gate (the `aws_prefix_update`/`fw` shape) was
+needed to keep `netauto-operators` off raw sudo, and separately asserted
+Catalyst Center does have a role-based API. Resolved by checking
+`aws_prefix_update`'s own README: its no-sudo-for-operators guarantee
+comes from `netauto`'s existing sudo-mediated re-exec into `netauto-svc`
+(already true here too, unrelated to override/approval), while
+`--request-approval`/`--override`/`--request-id` is a *separate*,
+second-person Webex sign-off gate layered on top of that — reversing
+[ADR-0001](adr/0001-no-approval-gate-prime-parity.md) would mean adding
+that second thing, not the first. Tool owner's call: **defer the
+approval-gate question**, build the initial recurring-only version
+first, decide later. ADR-0001 is unchanged — nothing it recorded has
+actually changed. The "owner" bullet in ADR-0006 item 7 was confirmed to
+mean audit/Webex/syslog attribution only (the `requester` field,
+surfaced in every notification), not execution identity — `gnoc-service`
+remains the unit's own run-as account.
+
+**Build started 2026-12-03** — seven milestones, each its own branch,
+merged with tests and this file updated:
+
+- [x] **M1 — pure scheduling logic** (`scheduling/calendar.py`,
+      `scheduling/units.py`): `Recurrence` → `OnCalendar=` rendering,
+      expected-occurrence enumeration (`expected_occurrences`/
+      `next_occurrence` — what the future missed-job sweep and `list`'s
+      "next run" display both need), job-id generation/validation, and
+      the two fixed timer/service unit-file templates (`job_id`,
+      `on_calendar`, and a fixed `helper_path` are the only
+      substitutions — no operator free text ever reaches a unit file).
+      Fully unit-testable with no systemd/sudo/Linux host — confirmed
+      here, since this dev machine has none of those. Settles one thing
+      ADR-0006 left open: the fire-time service unit runs as
+      `gnoc-service` (ADR-0001/0003's execution identity), re-escalating
+      to root through the same helper via its own `fire`-scoped sudoers
+      line — not root directly, not `netauto-svc`. 31 new unit tests
+      (60 total). `black`/`mypy`/`bandit` clean; `flake8`'s default
+      79-column `E501` fails on this file the same pre-existing way it
+      already does on `schema/models.py` — not a new gap, not fixed
+      here (no `.flake8`/`setup.cfg` exists in this repo to adjust it).
+- [ ] **M2 — job store + audit log.** `armed`/`fired`/`missed`/
+      `expired`/`credential_invalid` sequence, claim-before-act keyed on
+      `(job_id, occurrence_time)` (ADR-0004).
+- [ ] **M3 — root-mediated helper**, fixed verb allowlist (ADR-0006
+      item 5), argument validation per verb, sole caller of
+      `systemd-creds decrypt`.
+- [ ] **M4 — Catalyst Center client**, behind one module, mocked against
+      the documented 3.1.6-era request/response shapes (T1's own
+      caveat: unconfirmed against real 3.2.3). Template→device mapping
+      config, `MAX_SWITCHES_PER_JOB`/deny-list enforced at dispatch,
+      `credential_invalid` on a rejected auth call, no retry.
+- [ ] **M5 — missed-job sweep + notifier.** Every Webex/syslog message
+      includes `requester` (tool-owner-confirmed 2026-12-03 — tracked as
+      a test assertion once the notifier exists).
+- [ ] **M6 — `netauto` wiring** as a third domain (`registry.py`/
+      `cli.py`, following `fw`/`aws_prefix`/`netbox`'s existing shape).
+- [ ] **M7 — deploy material**: `useradd`/sudoers/unit installation/
+      credential provisioning scripts. Molecule belongs here, if
+      anywhere, once there's an actual role/host target to verify
+      against.
+
+**Honest state, not "stable" and not tagged**: M1 is complete and unit
+tested, but unverified against a real systemd host, a real sudo chain,
+or a real Catalyst Center 3.2.3 instance — none of which exist yet for
+this tool (same two-machine split `aws_prefix_update`/`obj_fw_block`
+already use for real-host verification once there's something to run
+there). Still pre-T1 until M6/M7 land and T1's exit criteria
+(reliable convergence against a lab Catalyst Center/switch pair) can
+actually be attempted.
 
 ---
 
@@ -224,7 +291,11 @@ test. Not reachable yet.
       renamed from `cancel` to `stop` per ADR-0004. Not built. `stop`
       cancels future occurrences and lets an in-flight run finish.
 - [ ] No override/approval flow to rehearse — deliberately absent, see
-      ADR-0001.
+      ADR-0001. **Revisited, not reopened, 2026-12-03**: tool owner asked
+      whether a `--request-approval`/`--override`/`--request-id` gate
+      (the `aws_prefix_update`/`fw` shape) was needed; deferred until
+      after the initial recurring-only version is built, decide later.
+      ADR-0001 itself is unchanged.
 - [ ] **Deferred future feature, not v1**: immediate "run now" and
       one-shot future `schedule` — removed from the schema by
       [ADR-0005](adr/0005-recurring-only-v1-defer-one-shot-and-run-now.md).
