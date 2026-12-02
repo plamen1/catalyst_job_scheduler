@@ -92,7 +92,9 @@ class Recurrence(BaseModel):
 
     frequency: RecurrenceFrequency
     time: str = Field(..., description="24h local time, 'HH:MM'")
-    timezone: str = Field(..., min_length=1, description="IANA tz name, e.g. 'America/New_York'")
+    timezone: str = Field(
+        ..., min_length=1, description="IANA tz name, e.g. 'America/New_York'"
+    )
     weekdays: Optional[List[str]] = Field(
         None, description="Required and only valid when frequency is 'weekly'"
     )
@@ -103,11 +105,15 @@ class Recurrence(BaseModel):
         description="Required and only valid when frequency is 'monthly'",
     )
     start_date: Optional[datetime] = Field(
-        None, description="First eligible occurrence; omit to start at the next cadence match"
+        None,
+        description="First eligible occurrence; omit to start at the next cadence match",
     )
     end_date: Optional[datetime] = Field(
         None, description="Last eligible occurrence; omit for indefinite until stopped"
     )
+    # NOTE: start_date/end_date are NOT checked against "now" here - see
+    # check_arm_constraints() below, called only when arming a brand-new
+    # job, never when reloading a stored one.
 
     @field_validator("time")
     @classmethod
@@ -125,7 +131,9 @@ class Recurrence(BaseModel):
 
     @field_validator("weekdays")
     @classmethod
-    def _weekdays_valid_non_blank_unique(cls, value: Optional[List[str]]) -> Optional[List[str]]:
+    def _weekdays_valid_non_blank_unique(
+        cls, value: Optional[List[str]]
+    ) -> Optional[List[str]]:
         if value is None:
             return value
         cleaned = [v.strip().lower() for v in value]
@@ -143,7 +151,9 @@ class Recurrence(BaseModel):
             if not self.weekdays:
                 raise ValueError("weekdays is required when frequency is 'weekly'")
             if self.day_of_month is not None:
-                raise ValueError("day_of_month must not be set when frequency is 'weekly'")
+                raise ValueError(
+                    "day_of_month must not be set when frequency is 'weekly'"
+                )
         elif self.frequency == RecurrenceFrequency.MONTHLY:
             if self.day_of_month is None:
                 raise ValueError("day_of_month is required when frequency is 'monthly'")
@@ -153,24 +163,55 @@ class Recurrence(BaseModel):
             if self.weekdays is not None:
                 raise ValueError("weekdays must not be set when frequency is 'daily'")
             if self.day_of_month is not None:
-                raise ValueError("day_of_month must not be set when frequency is 'daily'")
+                raise ValueError(
+                    "day_of_month must not be set when frequency is 'daily'"
+                )
 
+        # Structural only - end_date after start_date holds regardless of
+        # when this object is constructed. Deliberately NOT checking
+        # either date against "now" here - see check_arm_constraints()
+        # below for why that moved out of this validator.
         if self.start_date is not None and self.end_date is not None:
             if self.end_date <= self.start_date:
                 raise ValueError("end_date must be after start_date")
-
-        now = datetime.now(timezone.utc)
-        if self.start_date is not None:
-            start = self.start_date if self.start_date.tzinfo is not None else self.start_date.replace(tzinfo=timezone.utc)
-            if start < now + MIN_SCHEDULING_LEAD:
-                raise ValueError(
-                    f"start_date must be at least {MIN_SCHEDULING_LEAD} in the future"
-                )
-        if self.end_date is not None:
-            end = self.end_date if self.end_date.tzinfo is not None else self.end_date.replace(tzinfo=timezone.utc)
-            if end <= now:
-                raise ValueError("end_date must be in the future")
         return self
+
+
+def _as_utc_aware(value: datetime) -> datetime:
+    return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+
+
+def check_arm_constraints(
+    recurrence: Recurrence, now: Optional[datetime] = None
+) -> None:
+    """Time-relative checks that only make sense when ARMING a brand-new
+    job - never when reloading one already in the job store (M2).
+
+    These used to live inside Recurrence's own model_validator, which
+    meant every reload of an already-stored job re-ran "is start_date
+    still >= 2 minutes in the future" and "is end_date still in the
+    future" against the CURRENT wall clock - so a perfectly normal job
+    (one whose first occurrence has already started, or whose end_date
+    has legitimately passed and is now waiting to be marked `expired`)
+    would fail to even deserialize. Moved out so the job store's read
+    path can load any stored job unconditionally; only the moment a
+    brand-new job is accepted (the root-mediated helper's `arm` verb,
+    M3 - not built yet) calls this.
+
+    Raises plain `ValueError`, not a pydantic `ValidationError` - this
+    checks the current moment, not `Recurrence`'s own shape.
+    """
+    now = _as_utc_aware(now) if now is not None else datetime.now(timezone.utc)
+    if recurrence.start_date is not None:
+        start = _as_utc_aware(recurrence.start_date)
+        if start < now + MIN_SCHEDULING_LEAD:
+            raise ValueError(
+                f"start_date must be at least {MIN_SCHEDULING_LEAD} in the future"
+            )
+    if recurrence.end_date is not None:
+        end = _as_utc_aware(recurrence.end_date)
+        if end <= now:
+            raise ValueError("end_date must be in the future")
 
 
 class JobRequest(BaseModel):

@@ -9,11 +9,12 @@ from schema.models import (
     JobRequest,
     Recurrence,
     RecurrenceFrequency,
+    check_arm_constraints,
 )
 
 
-def _future(minutes: int = 10) -> datetime:
-    return datetime.now(timezone.utc) + timedelta(minutes=minutes)
+def _future(minutes: int = 10, days: int = 0) -> datetime:
+    return datetime.now(timezone.utc) + timedelta(minutes=minutes, days=days)
 
 
 def _daily(**overrides):
@@ -199,21 +200,55 @@ def test_recurrence_end_date_before_start_date_rejected():
         _daily(start_date=start, end_date=end)
 
 
-def test_recurrence_end_date_in_past_rejected():
-    with pytest.raises(ValidationError, match="end_date must be in the future"):
-        _daily(end_date=datetime.now(timezone.utc) - timedelta(days=1))
-
-
 def test_recurrence_indefinite_without_end_date_valid():
     rec = _daily()
     assert rec.end_date is None
 
 
-def test_recurrence_start_date_too_close_rejected():
-    with pytest.raises(ValidationError, match="at least"):
-        _daily(start_date=_future(minutes=1))
+def test_recurrence_with_past_start_and_end_date_still_constructs():
+    # Deliberately NOT rejected at construction time - see
+    # check_arm_constraints() below. A job store reload (M2) must be
+    # able to deserialize an already-stored job whose start_date has
+    # passed or whose end_date has already elapsed; only arming a
+    # brand-new one checks either date against "now".
+    past_start = datetime.now(timezone.utc) - timedelta(days=30)
+    past_end = past_start + timedelta(days=1)
+    rec = _daily(start_date=past_start, end_date=past_end)
+    assert rec.start_date == past_start
+    assert rec.end_date == past_end
 
 
-def test_recurrence_start_date_at_lead_time_valid():
+# --- check_arm_constraints (arm-time only, never on reload) ---------------
+
+
+def test_check_arm_constraints_rejects_start_date_too_close():
+    rec = _daily(start_date=_future(minutes=1))
+    with pytest.raises(ValueError, match="at least"):
+        check_arm_constraints(rec)
+
+
+def test_check_arm_constraints_allows_start_date_at_lead_time():
     rec = _daily(start_date=_future(minutes=MIN_SCHEDULING_LEAD.seconds // 60 + 1))
-    assert rec.start_date is not None
+    check_arm_constraints(rec)  # must not raise
+
+
+def test_check_arm_constraints_rejects_end_date_in_past():
+    now = datetime.now(timezone.utc)
+    rec = _daily(end_date=now + timedelta(days=1))
+    with pytest.raises(ValueError, match="end_date must be in the future"):
+        check_arm_constraints(rec, now=now + timedelta(days=2))
+
+
+def test_check_arm_constraints_allows_end_date_in_future():
+    rec = _daily(end_date=_future(days=1))
+    check_arm_constraints(rec)  # must not raise
+
+
+def test_check_arm_constraints_accepts_naive_now_as_utc():
+    # A stored/reloaded Recurrence's own dates are always tz-aware
+    # (pydantic coerces datetime fields), but the "now" passed in is
+    # caller-supplied - a naive now (e.g. from a test or a sloppy caller)
+    # must not silently compare unaware-vs-aware and crash.
+    rec = _daily(start_date=_future(minutes=10))
+    naive_now = datetime.now(timezone.utc).replace(tzinfo=None)
+    check_arm_constraints(rec, now=naive_now)  # must not raise

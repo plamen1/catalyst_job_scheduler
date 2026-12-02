@@ -128,7 +128,18 @@ def expected_occurrences(
     day = lo.date()
     last_day = hi.date()
     walked = 0
-    while day <= last_day and walked < _MAX_DAYS_WALKED:
+    while day <= last_day:
+        if walked >= _MAX_DAYS_WALKED:
+            # Fail loud, not silent: a caller passing a window this wide
+            # gets a clear error naming the problem, not a quietly
+            # truncated (and therefore WRONG) occurrence list - this
+            # cap exists to catch a runaway window, not to serve as a
+            # soft limit nobody notices hitting.
+            raise ValueError(
+                f"expected_occurrences: window spans more than "
+                f"{_MAX_DAYS_WALKED} days ({window_start!r} to "
+                f"{window_end!r}) - pass a narrower window"
+            )
         if _matches_day(day, recurrence):
             candidate = _candidate_at(day, recurrence, tz)
             if lo <= candidate < hi:
@@ -136,6 +147,42 @@ def expected_occurrences(
         day += timedelta(days=1)
         walked += 1
     return occurrences
+
+
+def resolve_occurrence(
+    recurrence: Recurrence, now: datetime, tolerance: timedelta
+) -> Optional[datetime]:
+    """ADR-0002's late-start guard: which expected occurrence (if any)
+    does firing right now, at `now`, actually correspond to?
+
+    Returns the nearest occurrence within `tolerance` of `now`, or
+    `None` if nothing in `recurrence`'s schedule falls that close - the
+    caller (the root-mediated helper's `fire` verb, M3) must treat
+    `None` as "this is not a legitimate occurrence running a little
+    late, refuse and write `missed`," never as "run anyway." `now` must
+    be timezone-aware.
+    """
+    if now.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+    window_start = now - tolerance
+    window_end = now + tolerance + timedelta(seconds=1)
+    candidates = expected_occurrences(recurrence, window_start, window_end)
+    if not candidates:
+        return None
+    return min(candidates, key=lambda candidate: abs((candidate - now).total_seconds()))
+
+
+def occurrence_key(occurrence: datetime) -> str:
+    """Canonical string form of an occurrence instant, for the audit
+    log's/claim mechanism's `(job_id, occurrence_time)` compound key
+    (docs/adr/0004) - always UTC, always this exact format, so the fire
+    path (via resolve_occurrence) and the future missed-job sweep (via
+    expected_occurrences) always agree on the same key for the same
+    instant regardless of which IANA zone `recurrence.timezone` is.
+    """
+    if occurrence.tzinfo is None:
+        raise ValueError("occurrence must be timezone-aware")
+    return occurrence.astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def next_occurrence(recurrence: Recurrence, after: datetime) -> Optional[datetime]:
