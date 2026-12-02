@@ -65,23 +65,68 @@ still pre-T1.
       (2026-10-28), **nothing enforces staleness automatically**;
       re-run `python -m schema.export_schema` after every
       `models.py` change, same caveat as every sibling tool.
-- [ ] Idempotent role — **not started.** Depends on confirming the real
-      Catalyst Center API version in use (template-deploy and
-      task-status endpoints differ between v1/v2 — check the actual
-      API reference for the version in use, don't design from recall)
-      and the `cisco.dnac` Ansible collection's httpapi plugin shape.
-      Also now depends on confirming whether that API exposes a
-      template-to-device association at all (needed to re-home
-      `MAX_SWITCHES_PER_JOB`/the deny-list per
-      [ADR-0004](adr/0004-recurring-jobs-and-template-owned-switches.md))
+- [ ] Idempotent role — **not started.** Tool owner confirmed the real
+      instance runs **Catalyst Center 3.2.3** (2026-12-02). Checked
+      against Cisco's own developer docs the same day, not from recall
+      — findings, not yet acted on in code:
+      - **No 3.2.3-specific API reference exists on Cisco's docs site.**
+        `developer.cisco.com/docs/catalyst-center/3-2-3/` 404s; the
+        newest published API reference is **3.1.6** (the changelog's
+        newest entry, 2025-12-18), and the Ansible collection
+        compatibility matrix tops out at Catalyst Center **3.1.3.0**.
+        Neither confirms 3.2.3 — **treat 3.1.6's API reference as the
+        closest available, not as confirmed-correct for 3.2.3**, and
+        verify against the real instance (e.g. its own `/dna/intent/api/v1/network-device/count`
+        or a version-detection call, then a real template-programmer
+        call in a lab) before building the role on it.
+      - **`cisco.dnac` is deprecated and being removed from Ansible 14.**
+        Use its successor, **`cisco.catalystcenter`**, instead — this
+        changes the `requirements.yml` collection name this item and
+        the one below both still say `cisco.dnac`. The successor's own
+        compatibility matrix (Catalyst Center 3.1.3.0 → collection
+        `^2.2.0` → `catalystcentersdk` `^3.1.3.0.0`) also doesn't cover
+        3.2.3 — same "verify empirically" caveat applies to the
+        collection, not just the raw API.
+      - **Template deploy (v2, `POST /dna/intent/api/v2/template-programmer/template/deploy`)
+        requires an explicit `targetInfo` array (device UUID/hostname/
+        IP/serial/MAC) and `templateId` in the request body.** Catalyst
+        Center does **not** auto-resolve a template's target devices
+        server-side, and no "get devices for this template" lookup
+        endpoint was found. This refines, not contradicts, ADR-0004's
+        "templates already carry a fixed switch set": that's true of
+        the template's own *authored CLI content*, but the **role
+        itself still must supply the device list explicitly** on every
+        deploy call. **Answers part of ADR-0004's open question**: there
+        is no live CC API to re-home `MAX_SWITCHES_PER_JOB`/the deny-list
+        against — the role needs its own deterministic template→device
+        resolution (a maintained mapping, most likely), not a per-call
+        CC lookup. Still open: what that mapping's source of truth is.
+      - **Template preview (`PUT /dna/intent/api/v1/template-programmer/template/preview`)
+        exists and requires only `templateId`** (`deviceId`/`params`
+        optional), returning `cliPreview` + `validationErrors`. This
+        answers ADR-0001/T2's open "does the API support a preview"
+        question — yes. Not confirmed: whether it's actually
+        side-effect-free on the device; the docs don't state this
+        either way. Verify against the real lab before treating it as
+        the dry-run guardrail.
+      - **Deployment status (`GET .../template/deploy/status/{deploymentId}`)
+        returns a per-device `devices[]` array** (`deviceId`, `status`,
+        `detailedStatusMessage`, ...). Confirms ADR-0003's planned
+        per-device pass/fail tracking is directly supported by the real
+        API, as assumed.
+      Still genuinely unconfirmed: whether 3.2.3's `cisco.dnac`/
+      `cisco.catalystcenter` httpapi plugin shape matches 3.1.6's docs,
       and whether its systemd version renders a non-UTC `OnCalendar=`
       timezone correctly for recurring jobs.
 - [ ] Static analysis running for real — `black`/`flake8`/`mypy`/
       `bandit`/`pytest` all pass locally on `schema/`+`tests/` as of
       2026-10-28; `yamllint`/`ansible-lint` not yet run anywhere (no
       YAML task files exist yet to lint).
-- [ ] `requirements.yml` — not created yet; needs the `cisco.dnac`
-      collection pin once the role starts.
+- [ ] `requirements.yml` — not created yet; needs a `cisco.catalystcenter`
+      collection pin once the role starts (not `cisco.dnac` — deprecated,
+      see the Idempotent-role item above). Pin to its real version once
+      confirmed against the actual 3.2.3 instance, not assumed from the
+      collection's own matrix (which tops out at Catalyst Center 3.1.3.0).
 - [ ] Molecule `default` scenario — not started, blocked on the role
       existing at all.
 - [x] Unit tests (pytest) for the schema — `tests/test_models.py`, 17
@@ -233,15 +278,22 @@ the full foundational-scoping record. Still genuinely undecided as of
   enumerates "expected occurrences" from a recurrence rule in code —
   needs a real executor's typical deploy+poll duration first, not a
   guess.
-- The protected-device deny-list's real content, now checked against a
-  template's live-resolved device list rather than a schema field.
-- Whether the Catalyst Center API version in use supports a template
-  preview (the dry-run guardrail depends on this) and whether it
-  exposes a template-to-device association at all (the deny-list/
-  switch-count-cap re-homing depends on this). This matters more now
-  that v1 has no "run now" — a template's first real execution is its
-  first scheduled occurrence, with no supervised dry run beforehand
-  (ADR-0005).
+- The protected-device deny-list's real content, and its source-of-truth
+  mapping of template → device list — **narrowed 2026-12-02**: Catalyst
+  Center's deploy API requires the caller to pass target devices
+  explicitly (`targetInfo`) and has no "get devices for this template"
+  lookup, so this can't be a live per-call CC API query; it needs its
+  own maintained mapping. What maintains that mapping is still open.
+- Whether Catalyst Center supports a template preview — **answered
+  2026-12-02**: yes, `PUT .../template-programmer/template/preview`
+  exists (see T1's Idempotent-role item). Still open: whether it's
+  actually side-effect-free on the device — not stated either way in
+  the docs, verify against the real lab. This matters more now that v1
+  has no "run now" — a template's first real execution is its first
+  scheduled occurrence, with no supervised dry run beforehand (ADR-0005).
+- Whether 3.2.3's actual API/collection behavior matches the 3.1.6-era
+  docs/3.1.3.0-era collection matrix this research was checked against
+  (2026-12-02) — neither source confirms 3.2.3 directly; see T1.
 - Whether the real deployment host's systemd version renders a non-UTC
   `OnCalendar=` timezone correctly for recurring jobs.
 - Whether Catalyst Center's template catalog itself versions templates

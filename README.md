@@ -49,11 +49,18 @@ tool does.
 ## Requirements
 
 TODO once the role is built:
-- The `cisco.dnac` Ansible collection (httpapi connection method, doc
-  01 §1.7 — this tool has no device CLI session, unlike
-  `obj_fw_block`/`aws_prefix_update`'s `network_cli` roles).
+- The **`cisco.catalystcenter`** Ansible collection (httpapi connection
+  method, doc 01 §1.7 — this tool has no device CLI session, unlike
+  `obj_fw_block`/`aws_prefix_update`'s `network_cli` roles) — not
+  `cisco.dnac`, which is deprecated and being removed from Ansible 14.
+  The real instance runs **Catalyst Center 3.2.3** (confirmed
+  2026-12-02); as of that date, neither Cisco's versioned API docs
+  (top out at 3.1.6) nor the collection's own compatibility matrix
+  (tops out at Catalyst Center 3.1.3.0) confirm 3.2.3 — see
+  docs/ROADMAP.md's T1 "Idempotent role" item for the full finding.
+  Verify against the real instance before building on 3.1.6-era docs.
 - Whatever Python package that collection's httpapi plugin needs on the
-  controller (likely `dnacentersdk` — confirm against the real
+  controller (likely `catalystcentersdk` — confirm against the real
   collection version and Catalyst Center API version in use, see
   `requirements-dev.txt`'s own note; do not assume this from recall).
 - Python dev/CI tooling: see `requirements-dev.txt`. Run

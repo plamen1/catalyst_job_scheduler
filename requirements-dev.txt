@@ -58,10 +58,16 @@ ansible-core>=2.13
 ansible-lint
 # This tool connects to Catalyst Center over its REST API (httpapi
 # connection method, doc 01 §1.7 — NOT network_cli; there is no device
-# CLI session here, unlike obj_fw_block/aws_prefix_update). TODO once
-# the role is built: confirm whether the `cisco.dnac` Ansible
-# collection's own httpapi plugin needs `dnacentersdk` installed
-# separately on the controller, or whether `requirements.yml` pinning
-# the collection is sufficient on its own — check the collection's real
-# install docs for the Catalyst Center API version actually in use
-# before assuming either way.
+# CLI session here, unlike obj_fw_block/aws_prefix_update). The real
+# instance runs Catalyst Center 3.2.3 (confirmed 2026-12-02). Use the
+# `cisco.catalystcenter` collection, NOT `cisco.dnac` (deprecated, being
+# removed from Ansible 14) - checked 2026-12-02, neither Cisco's
+# versioned API docs (newest published: 3.1.6) nor this collection's own
+# compatibility matrix (tops out at Catalyst Center 3.1.3.0) confirm
+# 3.2.3 - see docs/ROADMAP.md's T1 "Idempotent role" item. TODO once the
+# role is built: confirm whether `cisco.catalystcenter`'s own httpapi
+# plugin needs `catalystcentersdk` installed separately on the
+# controller, or whether `requirements.yml` pinning the collection is
+# sufficient on its own - check the collection's real install docs
+# against the ACTUAL 3.2.3 instance, not the 3.1.3.0-era matrix, before
+# assuming either way.
