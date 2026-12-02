@@ -5,7 +5,12 @@
   2026-12-02 — recurring jobs re-home this ADR's switch-count-cap/
   deny-list guardrails from the (now-removed) `switches` schema field to
   dispatch-time validation, and flag (not resolve) a Prime-parity premise
-  question. This ADR's own body is left as the original record.
+  question. Further amended by
+  [ADR-0006](0006-authentication-architecture-master-credential-and-helper-mediated-access.md)
+  2026-12-02 — permission now has a second axis (Catalyst Center's own
+  RBAC on the master credential, defense-in-depth only, not load-bearing
+  for this ADR's own substitute guardrails). This ADR's own body is left
+  as the original record.
 - **Date:** 2026-10-26
 - **Owner:** see README.md's own Owner section (TODO once assigned).
 

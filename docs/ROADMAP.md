@@ -167,23 +167,37 @@ The guardrails below substitute for it; none are built yet.
       template's own live-resolved device list at dispatch time, not a
       schema field, since `switches` was removed
       ([ADR-0004](adr/0004-recurring-jobs-and-template-owned-switches.md)).
-- [ ] Dry-run/preview before committing a template deployment — depends
-      on whether the Catalyst Center API version in use actually
-      supports a template preview call. Not confirmed yet.
+- [ ] Dry-run/preview before committing a template deployment — the
+      preview endpoint is confirmed to exist (see T1's Idempotent-role
+      item); not confirmed whether it's actually side-effect-free.
+- [ ] Authentication architecture — **decided 2026-12-02**, not built:
+      one CC-local master credential per Catalyst Center instance,
+      `systemd-creds`-encrypted, decrypted only by the root-mediated
+      helper (ADR-0003's helper, scope extended) for both creation-time
+      CC lookups and fire-time deploys. See
+      [ADR-0006](adr/0006-authentication-architecture-master-credential-and-helper-mediated-access.md).
+      "Templates only" is enforced by the helper's own fixed verb
+      allowlist, not Catalyst Center's RBAC — confirmed Catalyst Center
+      3.2.x has no permission narrower than Device Provision: Write that
+      reaches template deployment at all.
 - [ ] Pre-change snapshot/backup — TODO, needs the real deploy API
       semantics confirmed first (what, if anything, Catalyst Center
       itself snapshots before a template push).
 - [ ] Automated rollback — see README.md's own "Rollback procedure"
       TODO; genuinely undecided, needs its own deliberate "Model
       decision" entry once the deploy API shape is known.
-- [ ] `armed`/`fired`/`missed`/`expired` audit-log sequence + the
-      missed-job sweep — see
+- [ ] `armed`/`fired`/`missed`/`expired`/`credential_invalid` audit-log
+      sequence + the missed-job sweep — see
       [docs/adr/0002-no-catchup-firing-on-missed-window.md](adr/0002-no-catchup-firing-on-missed-window.md)
-      and its [ADR-0004](adr/0004-recurring-jobs-and-template-owned-switches.md)
-      amendment. Not built yet; this is the mechanism that makes a
-      VM-down miss visible instead of silent. For a recurring job the
-      sweep must compute expected occurrences from the recurrence rule
-      and claim `fired` per `(job_id, occurrence_time)`, not per job id.
+      and its [ADR-0004](adr/0004-recurring-jobs-and-template-owned-switches.md)/
+      [ADR-0006](adr/0006-authentication-architecture-master-credential-and-helper-mediated-access.md)
+      amendments. Not built yet; this is the mechanism that makes a
+      VM-down miss (or a stale/rotated master credential) visible
+      instead of silent. For a recurring job the sweep must compute
+      expected occurrences from the recurrence rule and claim `fired`
+      per `(job_id, occurrence_time)`, not per job id. A rejected
+      auth call at fire time writes `credential_invalid`, alerts once,
+      and must not retry.
 - [ ] Run via `netauto`, not raw `ansible-playbook` — not wired in yet.
 - [ ] Negative Molecule scenario proving every guardrail above actually
       rejects what it claims to — blocked on the guardrails themselves
@@ -248,10 +262,10 @@ this stage — left as a stub per doc 10 §10.4.
       (mandatory) — not started.
 - [ ] `docs/demo-scenarios.md` — not started.
 - [x] ADR for every foundational/guardrail decision — see `docs/adr/`
-      (five as of 2026-12-02: no approval gate, no catch-up firing,
+      (six as of 2026-12-02: no approval gate, no catch-up firing,
       initial job/account/HA scoping, recurring jobs + template-owned
-      switches, recurring-only v1) — all written before any code that
-      depends on them.
+      switches, recurring-only v1, authentication architecture) — all
+      written before any code that depends on them.
 
 ## Version-control tasks
 
@@ -269,11 +283,33 @@ this stage — left as a stub per doc 10 §10.4.
 ## Open questions (revisit later, don't assume an answer)
 
 See [ADR-0003](adr/0003-initial-job-account-and-ha-scoping.md),
-[ADR-0004](adr/0004-recurring-jobs-and-template-owned-switches.md), and
-[ADR-0005](adr/0005-recurring-only-v1-defer-one-shot-and-run-now.md) for
-the full foundational-scoping record. Still genuinely undecided as of
-2026-12-02:
+[ADR-0004](adr/0004-recurring-jobs-and-template-owned-switches.md),
+[ADR-0005](adr/0005-recurring-only-v1-defer-one-shot-and-run-now.md), and
+[ADR-0006](adr/0006-authentication-architecture-master-credential-and-helper-mediated-access.md)
+for the full foundational-scoping record. Still genuinely undecided as
+of 2026-12-02:
 
+- **Headline, not a footnote** (ADR-0006): whether Catalyst Center's
+  role-based Deny/Read/Write actually restricts the Intent API at all,
+  or only GUI visibility — the 3.2.x admin guide defines "Deny" only in
+  GUI terms. If it has no effect on API calls, scoping the master
+  account's own CC-side role is cosmetic, and 100% of "templates only"
+  enforcement rests on the root-mediated helper's verb allowlist alone.
+  Verify on a lab instance.
+- Whether Device Provision: Write can be granted while declining the
+  Plug and Play: Write recommended dependency, without breaking template
+  deploy (ADR-0006) — untested.
+- Whether "Intent API" nests under "Extensions" in the 3.2.x permission
+  hierarchy, and if so whether Extensions' site-scoping restriction
+  cascades to it — checked twice against the fetched docs, genuinely
+  unresolved either time. Only matters if per-region site-scoping
+  (ADR-0006's rejected fallback) ever gets revisited.
+- Whether Catalyst Center enforces password-expiry on CC-local accounts
+  by default (ADR-0006) — not assumed either way.
+- How many real Catalyst Center instances/regions exist, and whether
+  "one CC-local master account per instance" alone already gives the
+  region-scoping the tool owner wanted (ADR-0006) — confirm when the
+  first real instance is provisioned.
 - The missed-job sweep's own cadence/grace-period length, and how it
   enumerates "expected occurrences" from a recurrence rule in code —
   needs a real executor's typical deploy+poll duration first, not a
@@ -295,7 +331,10 @@ the full foundational-scoping record. Still genuinely undecided as of
   docs/3.1.3.0-era collection matrix this research was checked against
   (2026-12-02) — neither source confirms 3.2.3 directly; see T1.
 - Whether the real deployment host's systemd version renders a non-UTC
-  `OnCalendar=` timezone correctly for recurring jobs.
+  `OnCalendar=` timezone correctly for recurring jobs, and separately
+  whether it supports `systemd-creds` for the master credential
+  (ADR-0006) — same "verify against the real host" bucket, two
+  different features to confirm.
 - Whether Catalyst Center's template catalog itself versions templates
   (a recurring job's `template_id` could point at content that changes
   between occurrences).
