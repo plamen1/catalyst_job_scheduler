@@ -87,9 +87,65 @@ merged with tests and this file updated:
       79-column `E501` fails on this file the same pre-existing way it
       already does on `schema/models.py` — not a new gap, not fixed
       here (no `.flake8`/`setup.cfg` exists in this repo to adjust it).
-- [ ] **M2 — job store + audit log.** `armed`/`fired`/`missed`/
-      `expired`/`credential_invalid` sequence, claim-before-act keyed on
-      `(job_id, occurrence_time)` (ADR-0004).
+- [x] **M2 — job store + audit log** (`jobstore/audit_log.py`,
+      `jobstore/claims.py`, `jobstore/store.py`). Event vocabulary grew
+      from the five already named (`armed`/`fired`/`missed`/`expired`/
+      `credential_invalid`) to also include **`stopped`** (carries both
+      the job's original `requester` and a separate `stopped_by` -
+      "any operator can stop any job," tool-owner-confirmed 2026-12-03),
+      **`completed`** (a per-device outcome after `fired` - without it,
+      a crash mid-push is indistinguishable from success), and
+      **`rejected`** (M4's switch-cap/deny-list guardrail rejections,
+      `guard` field names which one - house `--msgid`-is-`action`
+      convention, doc 13). `action`/`job_id`/`requester` are required
+      by the writer itself, not left to each call site to remember.
+      `claims.claim_occurrence()` is the real `(job_id, occurrence_time)`
+      mutex (`os.open(O_CREAT|O_EXCL)` - atomic on Windows too, unlike
+      `fcntl.flock`, so it's exercised here rather than deferred to a
+      Linux host) - the audit log stays the human-readable record of
+      *what* happened, the claim file only ever answers *who got there
+      first*. Job definitions are one immutable file per job
+      (temp-write + `os.replace`, atomic on both platforms); status
+      (`active`/`stopped`/`expired`) is derived from the audit log, not
+      a second mutable field.
+
+      **Found and fixed while building this**: `Recurrence`'s own
+      model_validator was re-checking `start_date`/`end_date` against
+      the wall clock on *every* construction, including a job-store
+      reload — meaning a stored job would fail to even deserialize once
+      its start passed or its end legitimately elapsed. Split into two
+      pieces: `Recurrence`'s validator keeps only the structural check
+      (`end_date` after `start_date`, true regardless of when
+      constructed); the two now-relative checks moved to a new
+      `schema/models.py` function, `check_arm_constraints(recurrence,
+      now=None)`, called only once, at arm time (`jobstore.store.
+      create_job`) — never from the read path. Not a new decision, a
+      correctness fix to where an already-decided policy is enforced;
+      `MIN_SCHEDULING_LEAD`'s value and meaning are unchanged. 11 tests
+      moved/added for this in `tests/test_models.py`.
+
+      Also added to `scheduling/calendar.py` while building M2's claim
+      logic: `resolve_occurrence(recurrence, now, tolerance)` (ADR-0002's
+      late-start guard — which expected occurrence, if any, does firing
+      right now actually correspond to) and `occurrence_key(occurrence)`
+      (the canonical UTC string form of the compound key, shared by the
+      fire path and the future sweep so they can never disagree on what
+      "the same occurrence" means). `expected_occurrences`'s runaway-
+      window cap now raises instead of silently truncating (fail loud,
+      not silent). A DST spring-forward test pins down real `zoneinfo`
+      behavior for a 02:00 America/New_York daily job on the one day
+      that local time doesn't exist — documents the behavior, does not
+      assert it's the *correct* GNOC outcome; still an open question.
+
+      41 new/changed tests (100 total, up from 60). `black`/`mypy`/
+      `bandit` clean.
+
+      **Correction to my own prior message** (2026-12-03, same day): I
+      told the tool owner `systemd-creds decrypt` "needs root with no
+      TPM" as settled fact. That's still unverified against the real
+      host — carried in M1's own notes as an open question, not
+      something this session actually confirmed. Restated correctly
+      here and in memory.
 - [ ] **M3 — root-mediated helper**, fixed verb allowlist (ADR-0006
       item 5), argument validation per verb, sole caller of
       `systemd-creds decrypt`.

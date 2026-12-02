@@ -6,7 +6,9 @@ from schema.models import Recurrence, RecurrenceFrequency
 from scheduling.calendar import (
     expected_occurrences,
     next_occurrence,
+    occurrence_key,
     render_on_calendar,
+    resolve_occurrence,
 )
 
 
@@ -159,3 +161,93 @@ def test_next_occurrence_requires_aware_datetime():
     rec = _daily()
     with pytest.raises(ValueError):
         next_occurrence(rec, datetime(2026, 1, 1))
+
+
+# --- expected_occurrences fails loud on a runaway window -------------------
+
+
+def test_expected_occurrences_raises_on_absurdly_wide_window():
+    rec = _daily()
+    start = datetime(2000, 1, 1, tzinfo=timezone.utc)
+    end = datetime(2100, 1, 1, tzinfo=timezone.utc)
+    with pytest.raises(ValueError, match="window spans more than"):
+        expected_occurrences(rec, start, end)
+
+
+# --- resolve_occurrence (ADR-0002's late-start guard) -----------------------
+
+
+def test_resolve_occurrence_matches_within_tolerance():
+    rec = _daily()
+    exact = datetime(2026, 1, 1, 2, 0, tzinfo=timezone.utc)
+    late = exact + timedelta(minutes=3)
+    resolved = resolve_occurrence(rec, late, tolerance=timedelta(minutes=5))
+    assert resolved == exact
+
+
+def test_resolve_occurrence_none_outside_tolerance():
+    rec = _daily()
+    exact = datetime(2026, 1, 1, 2, 0, tzinfo=timezone.utc)
+    too_late = exact + timedelta(minutes=30)
+    assert resolve_occurrence(rec, too_late, tolerance=timedelta(minutes=5)) is None
+
+
+def test_resolve_occurrence_picks_nearest_when_two_in_tolerance_window():
+    # Pathological but possible with a wide enough tolerance: two
+    # candidate days both fall inside the window - the nearer one wins.
+    rec = _daily()
+    now = datetime(2026, 1, 2, 1, 0, tzinfo=timezone.utc)
+    resolved = resolve_occurrence(rec, now, tolerance=timedelta(hours=23))
+    assert resolved == datetime(2026, 1, 2, 2, 0, tzinfo=timezone.utc)
+
+
+def test_resolve_occurrence_requires_aware_now():
+    rec = _daily()
+    with pytest.raises(ValueError):
+        resolve_occurrence(rec, datetime(2026, 1, 1), tolerance=timedelta(minutes=5))
+
+
+# --- occurrence_key ----------------------------------------------------------
+
+
+def test_occurrence_key_is_utc_and_stable():
+    occurrence = datetime(2026, 1, 1, 2, 0, tzinfo=timezone.utc)
+    assert occurrence_key(occurrence) == "2026-01-01T02:00:00Z"
+
+
+def test_occurrence_key_converts_non_utc_to_utc():
+    from zoneinfo import ZoneInfo
+
+    occurrence = datetime(2026, 1, 1, 2, 0, tzinfo=ZoneInfo("America/New_York"))
+    assert occurrence_key(occurrence) == "2026-01-01T07:00:00Z"
+
+
+def test_occurrence_key_requires_aware_datetime():
+    with pytest.raises(ValueError):
+        occurrence_key(datetime(2026, 1, 1))
+
+
+# --- DST: a daily 02:00 job in a zone that observes it ----------------------
+
+
+def test_expected_occurrences_spans_dst_spring_forward_without_crashing():
+    # 2027-03-14 is the US spring-forward date - local clocks jump from
+    # 02:00 to 03:00, so "02:00 America/New_York" does not exist that
+    # day. zoneinfo (PEP 495) does not raise for a nonexistent local
+    # time; it resolves it using fold=0 semantics. This test pins down
+    # that real behavior (no crash, one candidate per day including the
+    # gap day) - it is NOT an assertion that this is the "correct" GNOC
+    # outcome for a job whose fire time falls in a DST gap, which is
+    # still an open question (see docs/ROADMAP.md).
+    rec = _daily(timezone="America/New_York")
+    start = datetime(2027, 3, 12, tzinfo=timezone.utc)
+    end = datetime(2027, 3, 17, tzinfo=timezone.utc)
+    occurrences = expected_occurrences(rec, start, end)
+    assert len(occurrences) == 5
+    assert [o.date().isoformat() for o in occurrences] == [
+        "2027-03-12",
+        "2027-03-13",
+        "2027-03-14",
+        "2027-03-15",
+        "2027-03-16",
+    ]
