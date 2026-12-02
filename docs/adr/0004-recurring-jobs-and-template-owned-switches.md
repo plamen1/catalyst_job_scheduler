@@ -6,7 +6,12 @@
   [ADR-0003](0003-initial-job-account-and-ha-scoping.md) — their bodies
   are left as the original record per automation-design doc 06
   §6.2/§6.3's decision/finding split; only their status lines point
-  here).
+  here). Further narrowed the same day by
+  [ADR-0005](0005-recurring-only-v1-defer-one-shot-and-run-now.md) — the
+  `MANUAL`/`SCHEDULED` triggers this ADR describes as "unchanged"
+  alongside the new `RECURRING` one were removed a few hours later;
+  v1 is recurring-only. This ADR's own body is left as the original
+  record of what was true for the few hours it was.
 - **Date:** 2026-12-02.
 - **Owner:** see README.md's own Owner section (TODO once assigned).
 

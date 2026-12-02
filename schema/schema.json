@@ -1,6 +1,7 @@
 {
   "$defs": {
     "Recurrence": {
+      "additionalProperties": false,
       "description": "A structured, non-free-text recurrence rule.\n\nDeliberately NOT a raw systemd `OnCalendar=` expression - see\ndocs/adr/0004-recurring-jobs-and-template-owned-switches.md.\nADR-0003's root-mediated sudo helper takes only a validated job id\nand installs a fixed template unit; an operator-typed calendar\nstring flowing into that root-written unit file would break that\nprivilege boundary. The helper renders `OnCalendar=` itself from\nthese validated fields.",
       "properties": {
         "frequency": {
@@ -93,18 +94,10 @@
       ],
       "title": "RecurrenceFrequency",
       "type": "string"
-    },
-    "RunTrigger": {
-      "enum": [
-        "manual",
-        "scheduled",
-        "recurring"
-      ],
-      "title": "RunTrigger",
-      "type": "string"
     }
   },
-  "description": "One Catalyst Center template-deployment job.\n\n`catalyst_center` and `template_id` are opaque identifiers chosen\nfrom lists netauto itself resolves (the configured Catalyst Center\ninventory, and that CC's own template catalog) - this schema only\nvalidates that something was actually chosen, not that it's a real\nid; a real id gets confirmed live against the CC's own API at\ndispatch time, the same \"selected from a list, re-validated against\nthe live system before acting\" shape aws_prefix_update already uses\nfor its target-confirmation preview.\n\nThere is no `switches` field - the template itself already has a\nfixed set of target switches in Catalyst Center (ADR-0004). This\nschema's job is to say WHICH template runs, WHEN/how often, and WHY -\nnot which devices, since the template already answers that.",
+  "additionalProperties": false,
+  "description": "One recurring Catalyst Center template-deployment job (v1 is\nrecurring-only - see ADR-0005; one-shot `schedule`/`run-now` are a\ndeferred future feature, not represented here).\n\n`catalyst_center` and `template_id` are opaque identifiers chosen\nfrom lists netauto itself resolves (the configured Catalyst Center\ninventory, and that CC's own template catalog) - this schema only\nvalidates that something was actually chosen, not that it's a real\nid; a real id gets confirmed live against the CC's own API at\ndispatch time, the same \"selected from a list, re-validated against\nthe live system before acting\" shape aws_prefix_update already uses\nfor its target-confirmation preview.\n\nThere is no `switches` field - the template itself already has a\nfixed set of target switches in Catalyst Center (ADR-0004). This\nschema's job is to say WHICH template runs and how often, and WHY -\nnot which devices, since the template already answers that.\n\n`extra=\"forbid\"` (here and on `Recurrence`) is deliberate: a caller\npassing a stale `run_trigger`/`scheduled_time`/`switches` field from\nbefore this model's recurring-only rework must be rejected loudly,\nnot silently ignored (T2's \"fail loud, not silent\" guardrail, doc 02\n\u00a7D).",
   "properties": {
     "catalyst_center": {
       "minLength": 1,
@@ -116,33 +109,8 @@
       "title": "Template Id",
       "type": "string"
     },
-    "run_trigger": {
-      "$ref": "#/$defs/RunTrigger",
-      "default": "scheduled"
-    },
-    "scheduled_time": {
-      "anyOf": [
-        {
-          "format": "date-time",
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Scheduled Time"
-    },
     "recurrence": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/Recurrence"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null
+      "$ref": "#/$defs/Recurrence"
     },
     "justification": {
       "minLength": 1,
@@ -158,6 +126,7 @@
   "required": [
     "catalyst_center",
     "template_id",
+    "recurrence",
     "justification",
     "requester"
   ],

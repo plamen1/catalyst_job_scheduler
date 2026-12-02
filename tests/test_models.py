@@ -5,134 +5,15 @@ from pydantic import ValidationError
 
 from schema.models import (
     MAX_MONTHLY_DAY,
+    MIN_SCHEDULING_LEAD,
     JobRequest,
     Recurrence,
     RecurrenceFrequency,
-    RunTrigger,
 )
 
 
 def _future(minutes: int = 10) -> datetime:
     return datetime.now(timezone.utc) + timedelta(minutes=minutes)
-
-
-def test_scheduled_valid():
-    req = JobRequest(
-        catalyst_center="dc-east",
-        template_id="vlan-prune-v3",
-        run_trigger=RunTrigger.SCHEDULED,
-        scheduled_time=_future(),
-        justification="maintenance window change",
-        requester="gnoc.engineer",
-    )
-    assert req.run_trigger == RunTrigger.SCHEDULED
-    assert req.recurrence is None
-
-
-def test_manual_valid_without_scheduled_time():
-    req = JobRequest(
-        catalyst_center="dc-east",
-        template_id="vlan-prune-v3",
-        run_trigger=RunTrigger.MANUAL,
-        justification="run now",
-        requester="gnoc.engineer",
-    )
-    assert req.scheduled_time is None
-
-
-def test_manual_with_scheduled_time_rejected():
-    with pytest.raises(ValidationError, match="must not be set"):
-        JobRequest(
-            catalyst_center="dc-east",
-            template_id="vlan-prune-v3",
-            run_trigger=RunTrigger.MANUAL,
-            scheduled_time=_future(),
-            justification="run now",
-            requester="gnoc.engineer",
-        )
-
-
-def test_scheduled_without_scheduled_time_rejected():
-    with pytest.raises(ValidationError, match="is required"):
-        JobRequest(
-            catalyst_center="dc-east",
-            template_id="vlan-prune-v3",
-            run_trigger=RunTrigger.SCHEDULED,
-            justification="maintenance window change",
-            requester="gnoc.engineer",
-        )
-
-
-def test_scheduled_time_too_close_rejected():
-    with pytest.raises(ValidationError, match="at least"):
-        JobRequest(
-            catalyst_center="dc-east",
-            template_id="vlan-prune-v3",
-            run_trigger=RunTrigger.SCHEDULED,
-            scheduled_time=_future(minutes=1),
-            justification="maintenance window change",
-            requester="gnoc.engineer",
-        )
-
-
-def test_scheduled_time_in_past_rejected():
-    with pytest.raises(ValidationError, match="at least"):
-        JobRequest(
-            catalyst_center="dc-east",
-            template_id="vlan-prune-v3",
-            run_trigger=RunTrigger.SCHEDULED,
-            scheduled_time=datetime.now(timezone.utc) - timedelta(minutes=5),
-            justification="maintenance window change",
-            requester="gnoc.engineer",
-        )
-
-
-def test_catalyst_center_required():
-    with pytest.raises(ValidationError):
-        JobRequest(
-            catalyst_center="",
-            template_id="vlan-prune-v3",
-            run_trigger=RunTrigger.MANUAL,
-            justification="run now",
-            requester="gnoc.engineer",
-        )
-
-
-def test_template_id_required():
-    with pytest.raises(ValidationError):
-        JobRequest(
-            catalyst_center="dc-east",
-            template_id="",
-            run_trigger=RunTrigger.MANUAL,
-            justification="run now",
-            requester="gnoc.engineer",
-        )
-
-
-def test_requester_required():
-    with pytest.raises(ValidationError):
-        JobRequest(
-            catalyst_center="dc-east",
-            template_id="vlan-prune-v3",
-            run_trigger=RunTrigger.MANUAL,
-            justification="run now",
-            requester="",
-        )
-
-
-@pytest.mark.parametrize("marker", ["{{", "{%", "{#"])
-def test_justification_rejects_jinja_markers(marker):
-    with pytest.raises(ValidationError, match="Jinja template delimiters"):
-        JobRequest(
-            catalyst_center="dc-east",
-            template_id="vlan-prune-v3",
-            run_trigger=RunTrigger.MANUAL,
-            justification=f"legit reason {marker} lookup('file','/etc/passwd') }}",
-            requester="gnoc.engineer",
-        )
-
-
-# --- Recurring jobs (ADR-0004) -----------------------------------------
 
 
 def _daily(**overrides):
@@ -141,66 +22,81 @@ def _daily(**overrides):
     return Recurrence(**base)
 
 
-def test_recurring_valid_daily():
-    req = JobRequest(
+def _job(**overrides):
+    base = dict(
         catalyst_center="dc-east",
         template_id="vlan-prune-v3",
-        run_trigger=RunTrigger.RECURRING,
         recurrence=_daily(),
         justification="nightly prune",
         requester="gnoc.engineer",
     )
-    assert req.run_trigger == RunTrigger.RECURRING
-    assert req.scheduled_time is None
+    base.update(overrides)
+    return JobRequest(**base)
 
 
-def test_recurring_requires_recurrence():
-    with pytest.raises(ValidationError, match="is required"):
+# --- Basic job shape -----------------------------------------------------
+
+
+def test_recurring_valid_daily():
+    req = _job()
+    assert req.recurrence.frequency == RecurrenceFrequency.DAILY
+
+
+def test_catalyst_center_required():
+    with pytest.raises(ValidationError):
+        _job(catalyst_center="")
+
+
+def test_template_id_required():
+    with pytest.raises(ValidationError):
+        _job(template_id="")
+
+
+def test_requester_required():
+    with pytest.raises(ValidationError):
+        _job(requester="")
+
+
+def test_recurrence_required():
+    with pytest.raises(ValidationError):
         JobRequest(
             catalyst_center="dc-east",
             template_id="vlan-prune-v3",
-            run_trigger=RunTrigger.RECURRING,
             justification="nightly prune",
             requester="gnoc.engineer",
         )
 
 
-def test_recurring_rejects_scheduled_time():
-    with pytest.raises(ValidationError, match="must not be set"):
-        JobRequest(
-            catalyst_center="dc-east",
-            template_id="vlan-prune-v3",
-            run_trigger=RunTrigger.RECURRING,
-            recurrence=_daily(),
-            scheduled_time=_future(),
-            justification="nightly prune",
-            requester="gnoc.engineer",
-        )
+@pytest.mark.parametrize("marker", ["{{", "{%", "{#"])
+def test_justification_rejects_jinja_markers(marker):
+    with pytest.raises(ValidationError, match="Jinja template delimiters"):
+        _job(justification=f"legit reason {marker} lookup('file','/etc/passwd') }}")
 
 
-def test_scheduled_rejects_recurrence():
-    with pytest.raises(ValidationError, match="must not be set"):
-        JobRequest(
-            catalyst_center="dc-east",
-            template_id="vlan-prune-v3",
-            run_trigger=RunTrigger.SCHEDULED,
-            scheduled_time=_future(),
-            recurrence=_daily(),
-            justification="nightly prune",
-            requester="gnoc.engineer",
-        )
+# --- extra="forbid" guards against stale/removed fields -------------------
 
 
-def test_manual_rejects_recurrence():
-    with pytest.raises(ValidationError, match="must not be set"):
-        JobRequest(
-            catalyst_center="dc-east",
-            template_id="vlan-prune-v3",
-            run_trigger=RunTrigger.MANUAL,
-            recurrence=_daily(),
-            justification="run now",
-            requester="gnoc.engineer",
-        )
+def test_job_rejects_stale_run_trigger_field():
+    with pytest.raises(ValidationError):
+        _job(run_trigger="manual")
+
+
+def test_job_rejects_stale_scheduled_time_field():
+    with pytest.raises(ValidationError):
+        _job(scheduled_time=_future())
+
+
+def test_job_rejects_stale_switches_field():
+    with pytest.raises(ValidationError):
+        _job(switches=["sw-east-01"])
+
+
+def test_recurrence_rejects_unknown_field():
+    with pytest.raises(ValidationError):
+        _daily(onCalendar="*-*-* 02:00:00")
+
+
+# --- Recurrence validation -------------------------------------------------
 
 
 def test_recurrence_time_format_rejected():
@@ -290,7 +186,7 @@ def test_recurrence_monthly_rejects_weekdays():
 
 
 def test_recurrence_end_date_after_start_date_valid():
-    start = _future(minutes=5)
+    start = _future(minutes=MIN_SCHEDULING_LEAD.seconds // 60 + 5)
     end = start + timedelta(days=30)
     rec = _daily(start_date=start, end_date=end)
     assert rec.end_date == end
@@ -298,7 +194,7 @@ def test_recurrence_end_date_after_start_date_valid():
 
 def test_recurrence_end_date_before_start_date_rejected():
     start = _future(minutes=30)
-    end = _future(minutes=5)
+    end = _future(minutes=MIN_SCHEDULING_LEAD.seconds // 60 + 1)
     with pytest.raises(ValidationError, match="end_date must be after start_date"):
         _daily(start_date=start, end_date=end)
 
@@ -311,3 +207,13 @@ def test_recurrence_end_date_in_past_rejected():
 def test_recurrence_indefinite_without_end_date_valid():
     rec = _daily()
     assert rec.end_date is None
+
+
+def test_recurrence_start_date_too_close_rejected():
+    with pytest.raises(ValidationError, match="at least"):
+        _daily(start_date=_future(minutes=1))
+
+
+def test_recurrence_start_date_at_lead_time_valid():
+    rec = _daily(start_date=_future(minutes=MIN_SCHEDULING_LEAD.seconds // 60 + 1))
+    assert rec.start_date is not None
