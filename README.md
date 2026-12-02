@@ -2,19 +2,21 @@
 
 ## Purpose
 
-Triggers pre-defined Cisco Catalyst Center template-deployment jobs,
-either immediately ("run now"), once at a single scheduled future point
-in time, or on a recurring cadence (daily/weekly/monthly) until stopped.
-Replaces the equivalent workflow GNOC currently runs by hand through
-Cisco Prime. An operator picks a Catalyst Center instance (from a
-configured list) and a template (from that Catalyst Center's own
-template catalog) — **not switches**: each template already carries its
-own fixed, hardcoded set of target switches inside Catalyst Center (see
+Triggers pre-defined Cisco Catalyst Center template-deployment jobs on a
+recurring cadence (daily/weekly/monthly) until stopped. Replaces the
+equivalent workflow GNOC currently runs by hand through Cisco Prime. An
+operator picks a Catalyst Center instance (from a configured list) and a
+template (from that Catalyst Center's own template catalog) — **not
+switches**: each template already carries its own fixed, hardcoded set
+of target switches inside Catalyst Center (see
 [docs/adr/0004-recurring-jobs-and-template-owned-switches.md](docs/adr/0004-recurring-jobs-and-template-owned-switches.md)).
-The tool then either dispatches immediately, arms a one-shot systemd
-timer for a future fire time, or installs a persistent, recurring
-systemd timer that keeps firing on its own cadence until an operator
-runs `stop`.
+The tool installs a persistent, recurring systemd timer that keeps
+firing on its own cadence until an operator runs `stop`, or (if given)
+its own `recurrence.end_date` passes.
+
+**v1 is recurring-only** — an immediate "run now" and a one-shot future
+`schedule` are a deferred future feature, not built into this tool yet;
+see [docs/adr/0005-recurring-only-v1-defer-one-shot-and-run-now.md](docs/adr/0005-recurring-only-v1-defer-one-shot-and-run-now.md).
 
 ## Owner
 
@@ -39,7 +41,10 @@ otherwise do, doc 02 §D). Recurring jobs (added 2026-12-02, see
 [docs/adr/0004-recurring-jobs-and-template-owned-switches.md](docs/adr/0004-recurring-jobs-and-template-owned-switches.md))
 run indefinitely with no approval gate re-check per occurrence — ADR-0004
 flags, but does not resolve, whether that still matches Prime's own
-workflow once a push repeats rather than running once.
+workflow once a push repeats rather than running once. Since v1 is
+recurring-only ([ADR-0005](docs/adr/0005-recurring-only-v1-defer-one-shot-and-run-now.md)),
+this is not one job shape among several — it is the only thing this
+tool does.
 
 ## Requirements
 
@@ -72,23 +77,20 @@ TODO once wired into `netauto` as a domain (not yet done — see
 docs/ROADMAP.md):
 
 ```
-netauto catalyst_job schedule --catalyst-center <name> --template <id> \
-  --at <datetime> --justification "..."
 netauto catalyst_job recur --catalyst-center <name> --template <id> \
   --frequency daily|weekly|monthly --time <HH:MM> --timezone <IANA tz> \
-  [--weekdays mon,wed] [--day-of-month <1-28>] [--end-date <date>] \
-  --justification "..."
-netauto catalyst_job run-now --catalyst-center <name> --template <id> \
-  --justification "..."
+  [--weekdays mon,wed] [--day-of-month <1-28>] [--start-date <date>] \
+  [--end-date <date>] --justification "..."
 netauto catalyst_job list
 netauto catalyst_job stop --job-id <id>
 ```
 
-`stop` applies to a one-shot scheduled job or a recurring job alike. On
-a recurring job, `stop` cancels all future occurrences; if a run is
+`stop` cancels all future occurrences of a recurring job; if a run is
 actively mid-push to Catalyst Center when `stop` is called, that run is
 allowed to finish — `stop` never aborts a live deploy (tool-owner
-decision, ADR-0004).
+decision, ADR-0004). An immediate "run now" and a one-shot future
+`schedule` are a deferred future feature — see
+[ADR-0005](docs/adr/0005-recurring-only-v1-defer-one-shot-and-run-now.md).
 
 ## Inputs
 
@@ -96,19 +98,22 @@ Mirrors `schema/models.py`'s `JobRequest` — see that file for the
 authoritative definition (doc 04 §4.2: the schema is the single source
 of truth, this table must not diverge from it). There is no `switches`
 field — each template already carries its own fixed target switches in
-Catalyst Center (ADR-0004).
+Catalyst Center (ADR-0004). There is no `run_trigger`/`scheduled_time`
+either — v1 is recurring-only, so every job has a `recurrence`
+([ADR-0005](docs/adr/0005-recurring-only-v1-defer-one-shot-and-run-now.md)).
+Both `JobRequest` and `Recurrence` reject any field not listed below
+(`extra="forbid"`) — a stale caller passing a pre-ADR-0005 field is
+rejected loudly, not silently ignored.
 
 | Field | Type | Required? | Notes |
 |---|---|---|---|
 | `catalyst_center` | string | yes | Chosen from netauto's configured list; re-validated live at dispatch time |
 | `template_id` | string | yes | Chosen from that Catalyst Center's own template catalog |
-| `run_trigger` | `manual` \| `scheduled` \| `recurring` | no (default `scheduled`) | `manual` = run now; `scheduled` = one-shot future fire; `recurring` requires `recurrence` |
-| `scheduled_time` | datetime | required if `scheduled`, forbidden otherwise | Must be ≥2 minutes in the future (`MIN_SCHEDULING_LEAD`) |
-| `recurrence` | object | required if `recurring`, forbidden otherwise | See `Recurrence` below |
+| `recurrence` | object | yes | See `Recurrence` below |
 | `justification` | string | yes | Free text, rejected if it contains Jinja template delimiters |
 | `requester` | string | yes | The GNOC engineer's identity |
 
-### `Recurrence` (only when `run_trigger` is `recurring`)
+### `Recurrence`
 
 | Field | Type | Required? | Notes |
 |---|---|---|---|
@@ -117,7 +122,7 @@ Catalyst Center (ADR-0004).
 | `timezone` | string | yes | IANA name (e.g. `America/New_York`) — no implicit UTC |
 | `weekdays` | list of strings | required if `weekly`, forbidden otherwise | Subset of mon–sun, no duplicates |
 | `day_of_month` | int | required if `monthly`, forbidden otherwise | 1–28 (capped below 29–31 — see `schema/models.py`'s comment) |
-| `start_date` | datetime | no | First eligible occurrence; omit to start at the next cadence match |
+| `start_date` | datetime | no | First eligible occurrence; must be ≥2 minutes in the future (`MIN_SCHEDULING_LEAD`) if given; omit to start at the next cadence match |
 | `end_date` | datetime | no | Last eligible occurrence; omit for indefinite until `stop` |
 
 ## What it changes
@@ -150,17 +155,16 @@ why.
 
 TODO once the executor exists. Planned shape (see
 [docs/adr/0002-no-catchup-firing-on-missed-window.md](docs/adr/0002-no-catchup-firing-on-missed-window.md)
-and its ADR-0004 amendment): a structured `armed` → `fired` → outcome
-(per-device pass/fail, overall success only if *all* devices succeeded)
-→ `missed` or `expired` event sequence, written to
-`output_files/audit_log.jsonl` following doc 13's fixed schema. For a
-one-shot job this is one `armed` and one `fired`/`missed`, keyed by job
-id. For a **recurring** job, `armed` is written once at creation, and
-each occurrence writes its own `fired`/`missed` keyed by
-`(job_id, occurrence_time)` — the generated systemd unit for a one-shot
-job is deleted after firing, but a recurring job's unit stays installed
-between occurrences, so this log (not the unit file) remains the source
-of truth for "what happened, and when."
+and its ADR-0004/0005 amendments): a structured `armed` → `fired` →
+outcome (per-device pass/fail, overall success only if *all* devices
+succeeded) → `missed` or `expired` event sequence, written to
+`output_files/audit_log.jsonl` following doc 13's fixed schema. `armed`
+is written once at job creation, and each occurrence writes its own
+`fired`/`missed` keyed by `(job_id, occurrence_time)` — the recurring
+job's own systemd unit stays installed between occurrences (unlike a
+one-shot job's, which would be deleted after firing — not applicable in
+v1, see ADR-0005), so this log remains the source of truth for "what
+happened, and when."
 
 ## Syslog forwarding
 
@@ -191,6 +195,8 @@ roles/              TODO - not yet built (role skeleton, filter_plugins,
 - [docs/adr/0001-no-approval-gate-prime-parity.md](docs/adr/0001-no-approval-gate-prime-parity.md)
 - [docs/adr/0002-no-catchup-firing-on-missed-window.md](docs/adr/0002-no-catchup-firing-on-missed-window.md)
 - [docs/adr/0003-initial-job-account-and-ha-scoping.md](docs/adr/0003-initial-job-account-and-ha-scoping.md)
+- [docs/adr/0004-recurring-jobs-and-template-owned-switches.md](docs/adr/0004-recurring-jobs-and-template-owned-switches.md)
+- [docs/adr/0005-recurring-only-v1-defer-one-shot-and-run-now.md](docs/adr/0005-recurring-only-v1-defer-one-shot-and-run-now.md)
 - [docs/ROADMAP.md](docs/ROADMAP.md) — maturity tracked against
   [doc 10](https://github.com/plamen1/automation-design/blob/main/docs/10-implementation-roadmap.md)'s
   T1–T5 checkboxes.

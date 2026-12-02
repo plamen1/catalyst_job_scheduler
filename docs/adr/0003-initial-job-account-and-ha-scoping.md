@@ -9,7 +9,11 @@
   there was never a separate per-job switch list); the duplicate-call
   claim key and the switch/template overlap buffer both changed shape
   for recurring jobs; `list`/`cancel` is renamed `stop`. This ADR's own
-  body is left as the original record.
+  body is left as the original record. Further narrowed by
+  [ADR-0005](0005-recurring-only-v1-defer-one-shot-and-run-now.md)
+  2026-12-02 — v1 supports only recurring jobs; this ADR's "run-now
+  against an already-armed job id" bullet is moot until that deferred
+  feature returns.
 - **Date:** 2026-10-26
 - **Owner:** see README.md's own Owner section (TODO once assigned).
 - **Relocated from `docs/ROADMAP.md`'s "Scoping decisions" section,

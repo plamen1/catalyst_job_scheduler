@@ -5,24 +5,23 @@ Single source of truth for what a valid job request looks like (doc 04
 that JSON file, not this Python module, is what netauto actually
 validates against at runtime, matching aws_prefix_update's own split.
 
-One request = one pre-defined Catalyst Center template, run either
-immediately ("run now"), once at a single future point in time (a
-one-shot systemd timer), or on a recurring cadence (a persistent systemd
-timer that keeps firing until stopped or its own `end_date` passes) -
-see docs/adr/0004-recurring-jobs-and-template-owned-switches.md for the
-recurring decision, which amends docs/adr/0002 and 0003.
+v1 is **recurring-only** - tool-owner-directed 2026-12-02 (see
+docs/adr/0005-recurring-only-v1-defer-one-shot-and-run-now.md). Every
+`JobRequest` installs a persistent, recurring systemd timer on a
+daily/weekly/monthly cadence that keeps firing until an operator runs
+`stop`, or (if given) its own `recurrence.end_date` passes. A one-shot
+future fire ("schedule") and an immediate fire ("run now") are a
+deferred future feature, not built into this schema - see ADR-0005 for
+why and what it means for this tool's risk profile in the meantime.
 
 No `switches` field exists on this model. Tool-owner-confirmed
 2026-12-02 (ADR-0004): Catalyst Center's own CLI templates already carry
 a fixed, hardcoded set of target switches - a job never picks switches
-separately from the template. This corrects ADR-0003's original
-assumption ("switches resolved live from CC inventory, chosen by the
-operator"), which was written before this was confirmed. Consequence:
-`MAX_SWITCHES_PER_JOB` and the protected-device deny-list (ADR-0001) are
-enforced at dispatch time against the template's own live-resolved
-device list, not as a field on this schema - open until an executor
-exists to confirm Catalyst Center's API actually exposes a
-template-to-device association.
+separately from the template. Consequence: `MAX_SWITCHES_PER_JOB` and
+the protected-device deny-list (ADR-0001) are enforced at dispatch time
+against the template's own live-resolved device list, not as a field on
+this schema - open until an executor exists to confirm Catalyst
+Center's API actually exposes a template-to-device association.
 
 No approval/override field exists on this model either, unlike
 aws_prefix_update's `override`/`request_id` pair - deliberate, see
@@ -40,7 +39,7 @@ from enum import Enum
 from typing import List, Optional
 from zoneinfo import available_timezones
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # Dispatch-time guardrail value, not a schema-enforced field (see module
 # docstring) - kept here as the single source of truth for the cap's
@@ -48,12 +47,13 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 # own live-resolved device list. Referenced by docs/adr/0001 and 0004.
 MAX_SWITCHES_PER_JOB = 25
 
-# Minimum lead time between "job accepted" and its scheduled fire time -
-# the root-mediated sudo helper needs a real window to install the
-# generated systemd timer+service unit pair and run daemon-reload before
-# the clock catches up to it. Applies to a one-shot SCHEDULED job's
-# `scheduled_time`; a RECURRING job's first occurrence is governed by its
-# own `recurrence.start_date`/cadence instead, not this constant.
+# Minimum lead time between "job accepted" and a recurring job's first
+# eligible occurrence - the root-mediated sudo helper needs a real
+# window to install the generated systemd timer+service unit pair and
+# run daemon-reload before the clock catches up to it. Only checked
+# against `recurrence.start_date` when one is given; with no
+# `start_date`, the first occurrence is simply the next cadence match,
+# which is never this close to "now" for a daily/weekly/monthly rule.
 MIN_SCHEDULING_LEAD = timedelta(minutes=2)
 
 _JINJA_MARKERS = ("{{", "{%", "{#")
@@ -68,12 +68,6 @@ _WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 # raise this as its own deliberate decision if it's actually needed.
 MIN_MONTHLY_DAY = 1
 MAX_MONTHLY_DAY = 28
-
-
-class RunTrigger(str, Enum):
-    MANUAL = "manual"
-    SCHEDULED = "scheduled"
-    RECURRING = "recurring"
 
 
 class RecurrenceFrequency(str, Enum):
@@ -93,6 +87,8 @@ class Recurrence(BaseModel):
     privilege boundary. The helper renders `OnCalendar=` itself from
     these validated fields.
     """
+
+    model_config = ConfigDict(extra="forbid")
 
     frequency: RecurrenceFrequency
     time: str = Field(..., description="24h local time, 'HH:MM'")
@@ -162,8 +158,15 @@ class Recurrence(BaseModel):
         if self.start_date is not None and self.end_date is not None:
             if self.end_date <= self.start_date:
                 raise ValueError("end_date must be after start_date")
+
+        now = datetime.now(timezone.utc)
+        if self.start_date is not None:
+            start = self.start_date if self.start_date.tzinfo is not None else self.start_date.replace(tzinfo=timezone.utc)
+            if start < now + MIN_SCHEDULING_LEAD:
+                raise ValueError(
+                    f"start_date must be at least {MIN_SCHEDULING_LEAD} in the future"
+                )
         if self.end_date is not None:
-            now = datetime.now(timezone.utc)
             end = self.end_date if self.end_date.tzinfo is not None else self.end_date.replace(tzinfo=timezone.utc)
             if end <= now:
                 raise ValueError("end_date must be in the future")
@@ -171,7 +174,9 @@ class Recurrence(BaseModel):
 
 
 class JobRequest(BaseModel):
-    """One Catalyst Center template-deployment job.
+    """One recurring Catalyst Center template-deployment job (v1 is
+    recurring-only - see ADR-0005; one-shot `schedule`/`run-now` are a
+    deferred future feature, not represented here).
 
     `catalyst_center` and `template_id` are opaque identifiers chosen
     from lists netauto itself resolves (the configured Catalyst Center
@@ -184,16 +189,21 @@ class JobRequest(BaseModel):
 
     There is no `switches` field - the template itself already has a
     fixed set of target switches in Catalyst Center (ADR-0004). This
-    schema's job is to say WHICH template runs, WHEN/how often, and WHY -
+    schema's job is to say WHICH template runs and how often, and WHY -
     not which devices, since the template already answers that.
+
+    `extra="forbid"` (here and on `Recurrence`) is deliberate: a caller
+    passing a stale `run_trigger`/`scheduled_time`/`switches` field from
+    before this model's recurring-only rework must be rejected loudly,
+    not silently ignored (T2's "fail loud, not silent" guardrail, doc 02
+    §D).
     """
+
+    model_config = ConfigDict(extra="forbid")
 
     catalyst_center: str = Field(..., min_length=1)
     template_id: str = Field(..., min_length=1)
-
-    run_trigger: RunTrigger = RunTrigger.SCHEDULED
-    scheduled_time: Optional[datetime] = None
-    recurrence: Optional[Recurrence] = None
+    recurrence: Recurrence
 
     justification: str = Field(..., min_length=1)
     requester: str = Field(..., min_length=1)
@@ -209,42 +219,3 @@ class JobRequest(BaseModel):
         if any(marker in value for marker in _JINJA_MARKERS):
             raise ValueError("justification must not contain Jinja template delimiters")
         return value
-
-    @model_validator(mode="after")
-    def _schedule_fields_match_run_trigger(self) -> "JobRequest":
-        if self.run_trigger == RunTrigger.SCHEDULED:
-            if self.scheduled_time is None:
-                raise ValueError(
-                    "scheduled_time is required when run_trigger is 'scheduled'"
-                )
-            if self.recurrence is not None:
-                raise ValueError(
-                    "recurrence must not be set when run_trigger is 'scheduled'"
-                )
-            now = datetime.now(timezone.utc)
-            target = self.scheduled_time
-            if target.tzinfo is None:
-                target = target.replace(tzinfo=timezone.utc)
-            if target < now + MIN_SCHEDULING_LEAD:
-                raise ValueError(
-                    f"scheduled_time must be at least {MIN_SCHEDULING_LEAD} in the future"
-                )
-        elif self.run_trigger == RunTrigger.RECURRING:
-            if self.recurrence is None:
-                raise ValueError(
-                    "recurrence is required when run_trigger is 'recurring'"
-                )
-            if self.scheduled_time is not None:
-                raise ValueError(
-                    "scheduled_time must not be set when run_trigger is 'recurring'"
-                )
-        else:  # MANUAL
-            if self.scheduled_time is not None:
-                raise ValueError(
-                    "scheduled_time must not be set when run_trigger is 'manual'"
-                )
-            if self.recurrence is not None:
-                raise ValueError(
-                    "recurrence must not be set when run_trigger is 'manual'"
-                )
-        return self

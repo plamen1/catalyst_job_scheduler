@@ -5,8 +5,11 @@
   2026-12-02 — recurring jobs mean the missed-job sweep must compute
   expected occurrences from a recurrence rule rather than one `armed`/one
   `fired` per job id; `Persistent=false` and the late-start guard still
-  apply, per occurrence. This ADR's own body is left as the original
-  record.
+  apply, per occurrence. Further narrowed by
+  [ADR-0005](0005-recurring-only-v1-defer-one-shot-and-run-now.md)
+  2026-12-02 — v1 is recurring-only, so every job this ADR's sweep
+  covers is the recurring kind. This ADR's own body is left as the
+  original record.
 - **Date:** 2026-10-26
 - **Owner:** see README.md's own Owner section (TODO once assigned).
 
