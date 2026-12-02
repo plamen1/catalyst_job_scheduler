@@ -2,15 +2,19 @@
 
 ## Purpose
 
-Triggers pre-defined Cisco Catalyst Center template-deployment jobs
-against GNOC-selected switches, either at a single scheduled future
-point in time or immediately ("run now"). Replaces the equivalent
-workflow GNOC currently runs by hand through Cisco Prime. An operator
-picks a Catalyst Center instance (from a configured list), a template
-(from that Catalyst Center's own template catalog), and switches
-(resolved live from that Catalyst Center's own inventory API — not
-NetBox); the tool then either arms a one-shot systemd timer for a
-future fire time, or dispatches immediately.
+Triggers pre-defined Cisco Catalyst Center template-deployment jobs,
+either immediately ("run now"), once at a single scheduled future point
+in time, or on a recurring cadence (daily/weekly/monthly) until stopped.
+Replaces the equivalent workflow GNOC currently runs by hand through
+Cisco Prime. An operator picks a Catalyst Center instance (from a
+configured list) and a template (from that Catalyst Center's own
+template catalog) — **not switches**: each template already carries its
+own fixed, hardcoded set of target switches inside Catalyst Center (see
+[docs/adr/0004-recurring-jobs-and-template-owned-switches.md](docs/adr/0004-recurring-jobs-and-template-owned-switches.md)).
+The tool then either dispatches immediately, arms a one-shot systemd
+timer for a future fire time, or installs a persistent, recurring
+systemd timer that keeps firing on its own cadence until an operator
+runs `stop`.
 
 ## Owner
 
@@ -31,7 +35,11 @@ for why (parity with the existing Prime-based GNOC workflow, which has
 none either) and what substitutes for it (account/group scoping, a hard
 per-job switch-count cap, a protected-device deny-list, a dry-run/
 preview step — guardrails doing the job an approval step would
-otherwise do, doc 02 §D).
+otherwise do, doc 02 §D). Recurring jobs (added 2026-12-02, see
+[docs/adr/0004-recurring-jobs-and-template-owned-switches.md](docs/adr/0004-recurring-jobs-and-template-owned-switches.md))
+run indefinitely with no approval gate re-check per occurrence — ADR-0004
+flags, but does not resolve, whether that still matches Prime's own
+workflow once a push repeats rather than running once.
 
 ## Requirements
 
@@ -65,37 +73,66 @@ docs/ROADMAP.md):
 
 ```
 netauto catalyst_job schedule --catalyst-center <name> --template <id> \
-  --switches <...> --at <datetime> --justification "..."
+  --at <datetime> --justification "..."
+netauto catalyst_job recur --catalyst-center <name> --template <id> \
+  --frequency daily|weekly|monthly --time <HH:MM> --timezone <IANA tz> \
+  [--weekdays mon,wed] [--day-of-month <1-28>] [--end-date <date>] \
+  --justification "..."
 netauto catalyst_job run-now --catalyst-center <name> --template <id> \
-  --switches <...> --justification "..."
+  --justification "..."
 netauto catalyst_job list
-netauto catalyst_job cancel --job-id <id>
+netauto catalyst_job stop --job-id <id>
 ```
+
+`stop` applies to a one-shot scheduled job or a recurring job alike. On
+a recurring job, `stop` cancels all future occurrences; if a run is
+actively mid-push to Catalyst Center when `stop` is called, that run is
+allowed to finish — `stop` never aborts a live deploy (tool-owner
+decision, ADR-0004).
 
 ## Inputs
 
 Mirrors `schema/models.py`'s `JobRequest` — see that file for the
 authoritative definition (doc 04 §4.2: the schema is the single source
-of truth, this table must not diverge from it).
+of truth, this table must not diverge from it). There is no `switches`
+field — each template already carries its own fixed target switches in
+Catalyst Center (ADR-0004).
 
 | Field | Type | Required? | Notes |
 |---|---|---|---|
 | `catalyst_center` | string | yes | Chosen from netauto's configured list; re-validated live at dispatch time |
 | `template_id` | string | yes | Chosen from that Catalyst Center's own template catalog |
-| `switches` | list of strings | yes | 1–25 (`MAX_SWITCHES_PER_JOB`), resolved live from that Catalyst Center's inventory API, no duplicates/blanks |
-| `run_trigger` | `manual` \| `scheduled` | no (default `scheduled`) | `manual` = run now, no timer; `scheduled` requires `scheduled_time` |
-| `scheduled_time` | datetime | required if `scheduled`, forbidden if `manual` | Must be ≥2 minutes in the future (`MIN_SCHEDULING_LEAD`) |
+| `run_trigger` | `manual` \| `scheduled` \| `recurring` | no (default `scheduled`) | `manual` = run now; `scheduled` = one-shot future fire; `recurring` requires `recurrence` |
+| `scheduled_time` | datetime | required if `scheduled`, forbidden otherwise | Must be ≥2 minutes in the future (`MIN_SCHEDULING_LEAD`) |
+| `recurrence` | object | required if `recurring`, forbidden otherwise | See `Recurrence` below |
 | `justification` | string | yes | Free text, rejected if it contains Jinja template delimiters |
 | `requester` | string | yes | The GNOC engineer's identity |
 
+### `Recurrence` (only when `run_trigger` is `recurring`)
+
+| Field | Type | Required? | Notes |
+|---|---|---|---|
+| `frequency` | `daily` \| `weekly` \| `monthly` | yes | |
+| `time` | string | yes | 24h `HH:MM`, local to `timezone` |
+| `timezone` | string | yes | IANA name (e.g. `America/New_York`) — no implicit UTC |
+| `weekdays` | list of strings | required if `weekly`, forbidden otherwise | Subset of mon–sun, no duplicates |
+| `day_of_month` | int | required if `monthly`, forbidden otherwise | 1–28 (capped below 29–31 — see `schema/models.py`'s comment) |
+| `start_date` | datetime | no | First eligible occurrence; omit to start at the next cadence match |
+| `end_date` | datetime | no | Last eligible occurrence; omit for indefinite until `stop` |
+
 ## What it changes
 
-Pushes a pre-defined Catalyst Center template to the switches named in
-`switches` — nothing else. This tool never resolves or acts on a device
-outside that explicit, operator-chosen list; there is no fleet-wide or
-site-wide implicit scope. Device-level outcome (which switches actually
-succeeded vs. failed within a job) is tracked per device — see Audit
-log below.
+Pushes a pre-defined Catalyst Center template to whatever fixed set of
+switches that template already targets inside Catalyst Center — this
+tool never resolves or acts on a device outside the template's own
+scope, and there is no fleet-wide or site-wide implicit scope beyond
+what the chosen template itself does (ADR-0004). Device-level outcome
+(which switches actually succeeded vs. failed within a run) is tracked
+per device — see Audit log below. `MAX_SWITCHES_PER_JOB` and the
+protected-device deny-list are enforced against the template's own
+live-resolved device list at dispatch time, not against anything in
+this schema — TODO once the executor exists, see ADR-0004's open
+questions.
 
 ## Rollback procedure
 
@@ -112,14 +149,18 @@ why.
 ## Audit log
 
 TODO once the executor exists. Planned shape (see
-[docs/adr/0002-no-catchup-firing-on-missed-window.md](docs/adr/0002-no-catchup-firing-on-missed-window.md)):
-a structured `armed` → `fired` → outcome (per-device pass/fail, overall
-success only if *all* devices succeeded) → or `missed` event sequence
-per job id, written to `output_files/audit_log.jsonl` following doc 13's
-fixed schema. This is the durable record of what was scheduled/ran —
-the generated systemd unit files themselves are deleted after firing,
-so this log, not the unit files, is the source of truth for "what
-happened."
+[docs/adr/0002-no-catchup-firing-on-missed-window.md](docs/adr/0002-no-catchup-firing-on-missed-window.md)
+and its ADR-0004 amendment): a structured `armed` → `fired` → outcome
+(per-device pass/fail, overall success only if *all* devices succeeded)
+→ `missed` or `expired` event sequence, written to
+`output_files/audit_log.jsonl` following doc 13's fixed schema. For a
+one-shot job this is one `armed` and one `fired`/`missed`, keyed by job
+id. For a **recurring** job, `armed` is written once at creation, and
+each occurrence writes its own `fired`/`missed` keyed by
+`(job_id, occurrence_time)` — the generated systemd unit for a one-shot
+job is deleted after firing, but a recurring job's unit stays installed
+between occurrences, so this log (not the unit file) remains the source
+of truth for "what happened, and when."
 
 ## Syslog forwarding
 

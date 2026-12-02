@@ -1,7 +1,15 @@
 # ADR-0003: Initial job shape, account model, and HA/duplicate-call scoping
 
 - **Status:** Accepted, tool-owner-directed, 2026-10-26 through
-  2026-10-28, pre-implementation.
+  2026-10-28, pre-implementation. Amended by
+  [ADR-0004](0004-recurring-jobs-and-template-owned-switches.md)
+  2026-12-02 — the "switches resolved live from CC inventory, chosen by
+  the operator" premise in this ADR's Job-shape bullet was corrected
+  (Catalyst Center's own templates already carry a fixed switch set;
+  there was never a separate per-job switch list); the duplicate-call
+  claim key and the switch/template overlap buffer both changed shape
+  for recurring jobs; `list`/`cancel` is renamed `stop`. This ADR's own
+  body is left as the original record.
 - **Date:** 2026-10-26
 - **Owner:** see README.md's own Owner section (TODO once assigned).
 - **Relocated from `docs/ROADMAP.md`'s "Scoping decisions" section,

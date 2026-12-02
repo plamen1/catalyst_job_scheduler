@@ -1,6 +1,12 @@
 # ADR-0002: A missed scheduled window does not fire late — visible miss, not silent, not a catch-up run
 
 - **Status:** Accepted, tool-owner-directed 2026-10-26, pre-implementation.
+  Amended by [ADR-0004](0004-recurring-jobs-and-template-owned-switches.md)
+  2026-12-02 — recurring jobs mean the missed-job sweep must compute
+  expected occurrences from a recurrence rule rather than one `armed`/one
+  `fired` per job id; `Persistent=false` and the late-start guard still
+  apply, per occurrence. This ADR's own body is left as the original
+  record.
 - **Date:** 2026-10-26
 - **Owner:** see README.md's own Owner section (TODO once assigned).
 

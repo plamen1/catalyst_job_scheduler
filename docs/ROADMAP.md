@@ -12,13 +12,13 @@ real-run finding will live in `docs/findings/<component>.md` once
 there's a real executor to find bugs in. This file points at those
 rather than narrating them.
 
-## Current maturity: pre-T1 — scoped and scaffolded, no role/executor yet (2026-10-28)
+## Current maturity: pre-T1 — scoped and scaffolded, no role/executor yet (2026-10-28, scope revised 2026-12-02)
 
 This tool was scoped entirely through a design conversation before any
 Ansible role or Catalyst Center API integration was written (doc 11
 §11.0: "a process checklist, not a design generator" — the design had
 to exist first). What's actually done as of this entry: the input
-schema (`schema/models.py`), its unit tests, the three ADRs for this
+schema (`schema/models.py`), its unit tests, the four ADRs for this
 tool's foundational scoping and deliberate deviations from the rest of
 this design family (`docs/adr/`), and the day-one skeleton files
 (`.gitignore`, `.ansible-lint`, `.pre-commit-config.yaml`,
@@ -27,13 +27,30 @@ this design family (`docs/adr/`), and the day-one skeleton files
 `roles/`, no filter plugins, no `netauto` wiring, no real Catalyst
 Center API calls.
 
+**2026-12-02 scope revision** — the tool owner confirmed the critical
+feature is a **recurring** job (pick a Catalyst Center, a CLI template,
+a time/date and a repeat cadence, with the ability to `stop` it later),
+and corrected a standing assumption: Catalyst Center's own CLI templates
+already carry a fixed, hardcoded set of target switches — there was
+never a separate per-job switch list to pick. See
+[ADR-0004](adr/0004-recurring-jobs-and-template-owned-switches.md) for
+the full decision and what it amends in ADR-0001/0002/0003.
+`schema/models.py` and its tests, `schema/schema.json`, and README.md
+are updated to match (32 unit tests passing, up from 17 — the `switches`
+field and its 5 tests are gone, replaced with `RunTrigger.RECURRING` /
+the `Recurrence` submodel and its own validation tests). No executor
+exists yet, so none of this is wired to a real Catalyst Center or
+`netauto` yet — still pre-T1.
+
 ---
 
 ## T1 — Core & dry-run
 
 - [x] Input schema (`schema/models.py`) — `JobRequest`, single source
       of truth per [doc 04 §4.2](https://github.com/plamen1/automation-design/blob/main/docs/04-validation.md#42-schema-as-single-source-of-truth).
-      17 unit tests passing.
+      32 unit tests passing (2026-12-02: added `RunTrigger.RECURRING` +
+      `Recurrence`, removed `switches` — see
+      [ADR-0004](adr/0004-recurring-jobs-and-template-owned-switches.md)).
 - [ ] `schema/schema.json` regenerated and kept in sync — done once
       (2026-10-28), **nothing enforces staleness automatically**;
       re-run `python -m schema.export_schema` after every
@@ -43,6 +60,12 @@ Center API calls.
       task-status endpoints differ between v1/v2 — check the actual
       API reference for the version in use, don't design from recall)
       and the `cisco.dnac` Ansible collection's httpapi plugin shape.
+      Also now depends on confirming whether that API exposes a
+      template-to-device association at all (needed to re-home
+      `MAX_SWITCHES_PER_JOB`/the deny-list per
+      [ADR-0004](adr/0004-recurring-jobs-and-template-owned-switches.md))
+      and whether its systemd version renders a non-UTC `OnCalendar=`
+      timezone correctly for recurring jobs.
 - [ ] Static analysis running for real — `black`/`flake8`/`mypy`/
       `bandit`/`pytest` all pass locally on `schema/`+`tests/` as of
       2026-10-28; `yamllint`/`ansible-lint` not yet run anywhere (no
@@ -85,7 +108,10 @@ The guardrails below substitute for it; none are built yet.
       unbypassable end to end.
 - [ ] Protected-device deny-list — not designed yet. Mirrors
       `obj_fw_block`'s own canary/exclusion model; needs the real
-      inventory-resolution step to exist first.
+      inventory-resolution step to exist first. Checked against the
+      template's own live-resolved device list at dispatch time, not a
+      schema field, since `switches` was removed
+      ([ADR-0004](adr/0004-recurring-jobs-and-template-owned-switches.md)).
 - [ ] Dry-run/preview before committing a template deployment — depends
       on whether the Catalyst Center API version in use actually
       supports a template preview call. Not confirmed yet.
@@ -95,11 +121,14 @@ The guardrails below substitute for it; none are built yet.
 - [ ] Automated rollback — see README.md's own "Rollback procedure"
       TODO; genuinely undecided, needs its own deliberate "Model
       decision" entry once the deploy API shape is known.
-- [ ] `armed`/`fired`/`missed` audit-log sequence + the missed-job
-      sweep — see
-      [docs/adr/0002-no-catchup-firing-on-missed-window.md](adr/0002-no-catchup-firing-on-missed-window.md).
-      Not built yet; this is the mechanism that makes a VM-down miss
-      visible instead of silent.
+- [ ] `armed`/`fired`/`missed`/`expired` audit-log sequence + the
+      missed-job sweep — see
+      [docs/adr/0002-no-catchup-firing-on-missed-window.md](adr/0002-no-catchup-firing-on-missed-window.md)
+      and its [ADR-0004](adr/0004-recurring-jobs-and-template-owned-switches.md)
+      amendment. Not built yet; this is the mechanism that makes a
+      VM-down miss visible instead of silent. For a recurring job the
+      sweep must compute expected occurrences from the recurrence rule
+      and claim `fired` per `(job_id, occurrence_time)`, not per job id.
 - [ ] Run via `netauto`, not raw `ansible-playbook` — not wired in yet.
 - [ ] Negative Molecule scenario proving every guardrail above actually
       rejects what it claims to — blocked on the guardrails themselves
@@ -110,14 +139,21 @@ test. Not reachable yet.
 
 ## T3 — CLI self-service
 
-- [ ] Interactive select prompts for Catalyst Center, template, and
-      switches (all three resolved from live lists, never typed free
-      text per the scoping decision below) — this is `netauto`'s job
-      once this tool is wired in as a domain. Not done yet.
-- [ ] `list`/`cancel` commands for pending scheduled jobs — agreed as
+- [ ] Interactive select prompts for Catalyst Center and template (both
+      resolved from live lists, never typed free text per the scoping
+      decision below) — this is `netauto`'s job once this tool is wired
+      in as a domain. Not done yet. (No switch-selection prompt needed —
+      switches are no longer a job input, see
+      [ADR-0004](adr/0004-recurring-jobs-and-template-owned-switches.md).)
+- [ ] Prompts for recurrence shape (frequency/time/timezone/weekdays or
+      day-of-month/end-date) when the operator picks `recurring` — new
+      with ADR-0004, not built.
+- [ ] `list`/`stop` commands for pending/recurring jobs — agreed as
       in-scope for v1 (see
-      [ADR-0003](adr/0003-initial-job-account-and-ha-scoping.md)), not
-      built.
+      [ADR-0003](adr/0003-initial-job-account-and-ha-scoping.md)),
+      renamed from `cancel` to `stop` per ADR-0004. Not built. `stop` on
+      a recurring job cancels future occurrences and lets an in-flight
+      run finish.
 - [ ] No override/approval flow to rehearse — deliberately absent, see
       ADR-0001.
 - [ ] Tagged release.
@@ -152,9 +188,9 @@ this stage — left as a stub per doc 10 §10.4.
       (mandatory) — not started.
 - [ ] `docs/demo-scenarios.md` — not started.
 - [x] ADR for every foundational/guardrail decision — see `docs/adr/`
-      (three as of 2026-10-28: no approval gate, no catch-up firing,
-      initial job/account/HA scoping) — all written before any code
-      that depends on them.
+      (four as of 2026-12-02: no approval gate, no catch-up firing,
+      initial job/account/HA scoping, recurring jobs + template-owned
+      switches) — all written before any code that depends on them.
 
 ## Version-control tasks
 
@@ -171,14 +207,29 @@ this stage — left as a stub per doc 10 §10.4.
 
 ## Open questions (revisit later, don't assume an answer)
 
-See [ADR-0003](adr/0003-initial-job-account-and-ha-scoping.md) for the
-full foundational-scoping record. Still genuinely undecided as of
-2026-10-28:
+See [ADR-0003](adr/0003-initial-job-account-and-ha-scoping.md) and
+[ADR-0004](adr/0004-recurring-jobs-and-template-owned-switches.md) for
+the full foundational-scoping record. Still genuinely undecided as of
+2026-12-02:
 
-- The missed-job sweep's own cadence/grace-period length — needs a
-  real executor's typical deploy+poll duration first, not a guess.
-- The protected-device deny-list's real content.
+- The missed-job sweep's own cadence/grace-period length, and how it
+  enumerates "expected occurrences" from a recurrence rule in code —
+  needs a real executor's typical deploy+poll duration first, not a
+  guess.
+- The protected-device deny-list's real content, now checked against a
+  template's live-resolved device list rather than a schema field.
 - Whether the Catalyst Center API version in use supports a template
-  preview (the dry-run guardrail depends on this).
+  preview (the dry-run guardrail depends on this) and whether it
+  exposes a template-to-device association at all (the deny-list/
+  switch-count-cap re-homing depends on this).
+- Whether the real deployment host's systemd version renders a non-UTC
+  `OnCalendar=` timezone correctly for recurring jobs.
+- Whether Catalyst Center's template catalog itself versions templates
+  (a recurring job's `template_id` could point at content that changes
+  between occurrences).
 - The rollback model — inverse-via-Catalyst-Center vs. a second,
   operator-chosen "undo" template. Genuinely undecided, not defaulted.
+- Whether Prime's own workflow has an equivalent recurring mechanism —
+  ADR-0001's no-approval-gate decision was justified by one-off Prime
+  parity; recurring jobs change that risk shape and this hasn't been
+  re-confirmed (flagged in ADR-0004, not resolved).

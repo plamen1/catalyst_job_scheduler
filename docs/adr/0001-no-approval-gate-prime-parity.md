@@ -1,6 +1,11 @@
 # ADR-0001: No approval/override gate — permission scoping instead, matching the existing Prime-based workflow
 
 - **Status:** Accepted, tool-owner-directed 2026-10-26, pre-implementation.
+  Amended by [ADR-0004](0004-recurring-jobs-and-template-owned-switches.md)
+  2026-12-02 — recurring jobs re-home this ADR's switch-count-cap/
+  deny-list guardrails from the (now-removed) `switches` schema field to
+  dispatch-time validation, and flag (not resolve) a Prime-parity premise
+  question. This ADR's own body is left as the original record.
 - **Date:** 2026-10-26
 - **Owner:** see README.md's own Owner section (TODO once assigned).
 

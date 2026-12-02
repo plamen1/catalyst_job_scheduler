@@ -1,15 +1,110 @@
 {
   "$defs": {
+    "Recurrence": {
+      "description": "A structured, non-free-text recurrence rule.\n\nDeliberately NOT a raw systemd `OnCalendar=` expression - see\ndocs/adr/0004-recurring-jobs-and-template-owned-switches.md.\nADR-0003's root-mediated sudo helper takes only a validated job id\nand installs a fixed template unit; an operator-typed calendar\nstring flowing into that root-written unit file would break that\nprivilege boundary. The helper renders `OnCalendar=` itself from\nthese validated fields.",
+      "properties": {
+        "frequency": {
+          "$ref": "#/$defs/RecurrenceFrequency"
+        },
+        "time": {
+          "description": "24h local time, 'HH:MM'",
+          "title": "Time",
+          "type": "string"
+        },
+        "timezone": {
+          "description": "IANA tz name, e.g. 'America/New_York'",
+          "minLength": 1,
+          "title": "Timezone",
+          "type": "string"
+        },
+        "weekdays": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Required and only valid when frequency is 'weekly'",
+          "title": "Weekdays"
+        },
+        "day_of_month": {
+          "anyOf": [
+            {
+              "maximum": 28,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Required and only valid when frequency is 'monthly'",
+          "title": "Day Of Month"
+        },
+        "start_date": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "First eligible occurrence; omit to start at the next cadence match",
+          "title": "Start Date"
+        },
+        "end_date": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Last eligible occurrence; omit for indefinite until stopped",
+          "title": "End Date"
+        }
+      },
+      "required": [
+        "frequency",
+        "time",
+        "timezone"
+      ],
+      "title": "Recurrence",
+      "type": "object"
+    },
+    "RecurrenceFrequency": {
+      "enum": [
+        "daily",
+        "weekly",
+        "monthly"
+      ],
+      "title": "RecurrenceFrequency",
+      "type": "string"
+    },
     "RunTrigger": {
       "enum": [
         "manual",
-        "scheduled"
+        "scheduled",
+        "recurring"
       ],
       "title": "RunTrigger",
       "type": "string"
     }
   },
-  "description": "One Catalyst Center template-deployment job.\n\n`catalyst_center` and `template_id` are opaque identifiers chosen\nfrom lists netauto itself resolves (the configured Catalyst Center\ninventory, and that CC's own template catalog) - this schema only\nvalidates that something was actually chosen, not that it's a real\nid; a real id gets confirmed live against the CC's own API at\ndispatch time, the same \"selected from a list, re-validated against\nthe live system before acting\" shape aws_prefix_update already uses\nfor its target-confirmation preview.\n\n`switches` is resolved live from the chosen Catalyst Center's own\ninventory API at job-definition time (not NetBox - see\ndocs/ROADMAP.md), so by the time this model sees it, it's already a\nlist of real device identifiers an operator picked from a live list,\nnot typed free text.",
+  "description": "One Catalyst Center template-deployment job.\n\n`catalyst_center` and `template_id` are opaque identifiers chosen\nfrom lists netauto itself resolves (the configured Catalyst Center\ninventory, and that CC's own template catalog) - this schema only\nvalidates that something was actually chosen, not that it's a real\nid; a real id gets confirmed live against the CC's own API at\ndispatch time, the same \"selected from a list, re-validated against\nthe live system before acting\" shape aws_prefix_update already uses\nfor its target-confirmation preview.\n\nThere is no `switches` field - the template itself already has a\nfixed set of target switches in Catalyst Center (ADR-0004). This\nschema's job is to say WHICH template runs, WHEN/how often, and WHY -\nnot which devices, since the template already answers that.",
   "properties": {
     "catalyst_center": {
       "minLength": 1,
@@ -20,15 +115,6 @@
       "minLength": 1,
       "title": "Template Id",
       "type": "string"
-    },
-    "switches": {
-      "items": {
-        "type": "string"
-      },
-      "maxItems": 25,
-      "minItems": 1,
-      "title": "Switches",
-      "type": "array"
     },
     "run_trigger": {
       "$ref": "#/$defs/RunTrigger",
@@ -47,6 +133,17 @@
       "default": null,
       "title": "Scheduled Time"
     },
+    "recurrence": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Recurrence"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "justification": {
       "minLength": 1,
       "title": "Justification",
@@ -61,7 +158,6 @@
   "required": [
     "catalyst_center",
     "template_id",
-    "switches",
     "justification",
     "requester"
   ],
