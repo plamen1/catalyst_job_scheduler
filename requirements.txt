@@ -1,0 +1,14 @@
+# What the LIVE deployment venv (/opt/automation/catalyst_job_scheduler/.venv,
+# installed by scripts/deploy.sh/setup-python-env.sh) actually needs at
+# runtime - nothing dev/lint/test-only. See automation-design ADR-0004
+# for why this is a separate file from requirements-dev.txt: that file
+# covers both halves for THIS tool (dev/CI tooling AND this repo's own
+# code - unlike an Ansible-wrapped tool, there's no separate
+# requirements.yml/Galaxy-collection-dependency category here at all,
+# since this tool has no Ansible role).
+#
+# Pinned with a floor (>=), not hard-pinned (==) - no real-host version
+# conflict has been found yet (unlike netbox's own requirements.txt,
+# which hard-pins paramiko against a confirmed SSH-kex incompatibility).
+# Revisit if/when one is.
+pydantic>=2,<3

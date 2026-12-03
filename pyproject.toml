@@ -1,0 +1,39 @@
+[project]
+name = "catalyst_job_scheduler"
+version = "0.1.0"
+description = "Recurring Catalyst Center CLI-template deployment jobs, dispatched via netauto (automation-design doc 01)"
+requires-python = ">=3.10"
+# Deliberately NOT the only place this is declared - requirements.txt
+# is what the real deployment venv (scripts/setup-python-env.sh,
+# scripts/deploy.sh) actually installs from. Kept identical to that
+# file's own pin (see requirements.txt's own header for why there are
+# two files at all, ADR-0004 in automation-design).
+dependencies = [
+    "pydantic>=2,<3",
+]
+
+[project.scripts]
+# Root-owned on a real deployment (bin/catalyst-job-helper wraps this -
+# see that file's own header for why a thin shell wrapper exists
+# instead of pointing sudoers straight at this console script). Never
+# invoked directly by an operator - only by sudo, per
+# deploy/sudoers.d/*.
+catalyst-job-helper = "helper.cli:run"
+# Unprivileged (netauto-svc) - bin/catalyst-job-netauto-entrypoint wraps
+# this. This is what netauto's own registry.py entry_point points at.
+catalyst-job-netauto-entrypoint = "netauto_bridge.cli:run"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+# No src/ layout - packages sit directly at the repo root. Explicit
+# include list, not a bare find-everything: tests/, scripts/, docs/,
+# deploy/, bin/ must never end up inside the installed package.
+include = ["helper*", "jobstore*", "scheduling*", "schema*", "netauto_bridge*"]

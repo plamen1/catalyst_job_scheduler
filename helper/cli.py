@@ -139,5 +139,12 @@ def main(argv: List[str]) -> int:
     return 0
 
 
-if __name__ == "__main__":
+def run() -> None:
+    """Zero-arg entry point for `[project.scripts]` (pyproject.toml) -
+    setuptools' console-script wrapper calls this with no arguments.
+    """
     sys.exit(main(sys.argv[1:]))
+
+
+if __name__ == "__main__":
+    run()

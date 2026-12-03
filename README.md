@@ -54,67 +54,124 @@ than "Device Provision: Write" that reaches template deployment at all.
 
 ## Requirements
 
-TODO once the role is built:
-- The **`cisco.catalystcenter`** Ansible collection (httpapi connection
-  method, doc 01 §1.7 — this tool has no device CLI session, unlike
-  `obj_fw_block`/`aws_prefix_update`'s `network_cli` roles) — not
-  `cisco.dnac`, which is deprecated and being removed from Ansible 14.
-  The real instance runs **Catalyst Center 3.2.3** (confirmed
-  2026-12-02); as of that date, neither Cisco's versioned API docs
-  (top out at 3.1.6) nor the collection's own compatibility matrix
-  (tops out at Catalyst Center 3.1.3.0) confirm 3.2.3 — see
-  docs/ROADMAP.md's T1 "Idempotent role" item for the full finding.
-  Verify against the real instance before building on 3.1.6-era docs.
-- Whatever Python package that collection's httpapi plugin needs on the
-  controller (likely `catalystcentersdk` — confirm against the real
-  collection version and Catalyst Center API version in use, see
-  `requirements-dev.txt`'s own note; do not assume this from recall).
-- Python dev/CI tooling: see `requirements-dev.txt`. Run
-  `./scripts/setup-python-env.sh` to install all of it (venv,
-  `requirements.yml`'s collections, and the `pre-commit` git hook) in
-  one step — **this is the step that actually activates
-  `.pre-commit-config.yaml`'s checks on `git commit`/`git push`**.
-- Credentials: **one CC-local master service credential per configured
-  Catalyst Center instance** — not AD-backed, not a per-operator
-  credential. Decided 2026-12-02, see
+This tool has **no Ansible role at all** (`docs/adr/0003`, amended by
+`docs/adr/0006`; netauto's own `docs/adr/0001-python-helper-domain-kind.md`
+is what lets it register as a `netauto` domain regardless) — unlike
+`obj_fw_block`/`aws_prefix_update`/`netbox`, there is no
+`cisco.catalystcenter` collection, no `requirements.yml`, no
+`ansible-lint`. All real Catalyst Center API calls are mediated through
+this tool's own root-owned helper (`helper/`), not an Ansible httpapi
+connection — see `docs/ROADMAP.md`'s M4 entry for that client's own
+status (stubbed, M4 not built).
+
+- **Python 3.10+**, this repo's own `pydantic` dependency
+  (`requirements.txt` for the live deployment venv;
+  `requirements-dev.txt` for dev/lint/test tooling, which installs the
+  same pin plus `pytest`/`black`/`mypy`/`bandit`/etc. — run
+  `./scripts/setup-python-env.sh` to install the latter and activate
+  the `pre-commit` git hook in one step).
+- **Two accounts, two sudoers grants, one credential** (see "Service /
+  deploy" below for the exact provisioning sequence):
+  - `gnoc-service` — this tool's own dedicated execution identity
+    (`docs/adr/0003`), created by `scripts/provision-accounts.sh`. No
+    login shell, no home directory.
+  - `netauto-svc` — netauto's own existing shared account (bootstrapped
+    once per host by that repo's own `deploy/README.md`, not by
+    anything here) — confirmed present, not created, by
+    `scripts/provision-accounts.sh`.
+  - `deploy/sudoers.d/netauto-svc` and `deploy/sudoers.d/gnoc-service` —
+    this tool's own two sudoers grants, scoped to disjoint verb sets
+    (creation-time verbs for `netauto-svc`; `fire` only for
+    `gnoc-service`). Neither is netauto's existing
+    `netauto-operators`/`netauto-admins` rule.
+- **One CC-local master service credential per configured Catalyst
+  Center instance** — not AD-backed, not a per-operator credential.
+  Decided 2026-12-02, see
   [docs/adr/0006-authentication-architecture-master-credential-and-helper-mediated-access.md](docs/adr/0006-authentication-architecture-master-credential-and-helper-mediated-access.md)
-  for the full reasoning (Catalyst Center has no stable personal API-key
-  concept; operators' real CC logins are AD-backed, which would make
-  per-operator storage break on AD's own rotation schedule and risk AD
-  lockouts; Catalyst Center's RBAC can't scope a role to "templates
-  only" either way, so a shared credential loses no real granularity).
-  Stored as a `systemd-creds`-encrypted, host-bound file — **not** the
-  existing shared `vault-readers` vault-password
-  (automation-design ADR-0005) — decrypted only by the root-mediated
-  sudo helper (ADR-0003/ADR-0006), which is the sole code path that
-  ever touches the decrypted secret, for both creation-time Catalyst
-  Center lookups and fire-time deploys alike. Operators are never
-  prompted for a Catalyst Center password. Not yet built.
-- Two-machine split: same as every sibling tool — `ansible-core`/
-  `ansible-lint` don't run natively on Windows; schema/pytest work
-  happens on the Windows dev machine, Ansible/Molecule work on a
-  separate Linux box.
+  for the full reasoning. Stored as a `systemd-creds`-encrypted,
+  host-bound file at `/etc/credstore.encrypted/catalyst_job_master_credential`
+  (never inside this checkout, never the existing shared `vault-readers`
+  vault-password) — provisioned with `scripts/provision-credential.sh`,
+  decrypted only by the root-mediated helper (`helper/credential.py`),
+  which is the sole code path that ever touches the decrypted secret.
+  Operators are never prompted for a Catalyst Center password. **The
+  real Catalyst Center client this credential authenticates against is
+  not built yet (M4)** — every CC-dependent verb fails loudly naming M4
+  until it is.
+- Two-machine split, same shape as every sibling tool, different
+  reason: `pytest`/schema work happens on the Windows dev machine (no
+  `sudo`, no `systemd`, no real Catalyst Center there at all); real
+  verification (`systemd-creds`, the sudoers grants, the actual systemd
+  units, a live Catalyst Center call) happens on the existing
+  automation VM, not a separate Ansible/Molecule box — this tool has no
+  Molecule scenario, since it has no Ansible role to test one against.
 
 ## Running
 
-TODO once wired into `netauto` as a domain (not yet done — see
-docs/ROADMAP.md):
+**Operator-facing, through `netauto`** (registered as a `kind=
+"python_helper"` domain, netauto's own `docs/adr/0001-python-helper-domain-kind.md`
+— wired 2026-12-03, M6). The real action names, matching
+`netauto`'s own `registry.py` entry exactly:
 
 ```
-netauto catalyst_job recur --catalyst-center <name> --template <id> \
-  --frequency daily|weekly|monthly --time <HH:MM> --timezone <IANA tz> \
-  [--weekdays mon,wed] [--day-of-month <1-28>] [--start-date <date>] \
-  [--end-date <date>] --justification "..."
-netauto catalyst_job list
-netauto catalyst_job stop --job-id <id>
+netauto catalyst_job list-catalyst-centers
+netauto catalyst_job list-templates   --request '{"catalyst_center": "<name>"}'
+netauto catalyst_job preview          --request '{"catalyst_center": "<name>", "template_id": "<id>"}'
+netauto catalyst_job arm              --request '{"catalyst_center": "<name>", "template_id": "<id>", "recurrence": {...}, "justification": "..."}'
+netauto catalyst_job stop             --request '{"job_id": "<id>"}'
+netauto catalyst_job status           --request '{"job_id": "<id>", "deployment_id": "<id>"}'
 ```
+
+There is no `netauto catalyst_job fire` — `fire` is reachable only
+through the fire-time systemd service unit's own direct `sudo` call
+(`gnoc-service`'s dedicated sudoers grant), never through `netauto`/
+`netauto-svc` — deliberately excluded from `action_tags` for exactly
+this reason (see that registry entry's own comment).
 
 `stop` cancels all future occurrences of a recurring job; if a run is
 actively mid-push to Catalyst Center when `stop` is called, that run is
 allowed to finish — `stop` never aborts a live deploy (tool-owner
-decision, ADR-0004). An immediate "run now" and a one-shot future
-`schedule` are a deferred future feature — see
+decision, ADR-0004). **Known gap**: `stop` does not yet disable the
+job's own systemd timer unit (M3's own tracked TODO,
+`helper/unit_install.py`'s `disable_job_timer`, not yet wired into
+`helper/dispatch.py`'s stop handler) — a race `fire`'s own job-status
+check backstops but doesn't close. An immediate "run now" and a
+one-shot future `schedule` are a deferred future feature — see
 [ADR-0005](docs/adr/0005-recurring-only-v1-defer-one-shot-and-run-now.md).
+
+**`list-catalyst-centers`/`list-templates`/`preview`/`status` all fail
+today**, loudly, naming M4 — the real Catalyst Center HTTP client isn't
+built yet (`helper/cc_client.py`'s `NotImplementedCatalystCenterClient`).
+`arm`/`stop` are fully real.
+
+### Service / deploy (M7 — not yet run on any real host)
+
+One-time, on the automation VM, as root, in this order:
+
+```bash
+./scripts/provision-accounts.sh      # creates gnoc-service; confirms netauto-svc exists
+./scripts/provision-credential.sh    # prompts for the CC master credential, systemd-creds-encrypts it
+visudo -cf deploy/sudoers.d/netauto-svc    # ALWAYS validate before installing
+visudo -cf deploy/sudoers.d/gnoc-service
+install -m 0440 -o root -g root deploy/sudoers.d/netauto-svc   /etc/sudoers.d/catalyst-job-netauto-svc
+install -m 0440 -o root -g root deploy/sudoers.d/gnoc-service /etc/sudoers.d/catalyst-job-gnoc-service
+sudo CATALYST_JOB_SCHEDULER_REPO_URL=<url> ./scripts/deploy.sh <tag>   # clones, builds .venv, installs bin/ wrappers
+```
+
+`scripts/deploy.sh` creates this release's own `.venv` (one per
+project, never shared with `netauto`'s own — doc 11 §11.2 step 7) and
+installs `bin/catalyst-job-helper`/`bin/catalyst-job-netauto-entrypoint`
+(both `root:root`, `0755` — what the two sudoers grants and `netauto`'s
+own `entry_point` actually invoke) at the stable
+`/opt/automation/catalyst_job_scheduler` path. `scripts/rollback.sh`
+repoints that path at an already-deployed tag without re-cloning.
+
+**None of this has run on a real host yet.** `systemd-creds` support,
+whether `sudo` from inside a systemd unit needs `requiretty` disabled,
+and the sudoers grants themselves are all unverified — see
+`docs/ROADMAP.md`'s M7 entry. Testing happens on the tool owner's
+existing automation VM once this is pulled there, not this dev machine
+(no `sudo`/`systemd` here at all).
 
 ## Inputs
 
@@ -177,39 +234,57 @@ why.
 
 ## Audit log
 
-TODO once the executor exists. Planned shape (see
+**Built (M2/M3)**, real for `armed`/`stopped`/`fired`/`missed`/
+`completed`/`credential_invalid` — see
 [docs/adr/0002-no-catchup-firing-on-missed-window.md](docs/adr/0002-no-catchup-firing-on-missed-window.md)
-and its ADR-0004/0005 amendments): a structured `armed` → `fired` →
-outcome (per-device pass/fail, overall success only if *all* devices
-succeeded) → `missed` or `expired` event sequence, written to
-`output_files/audit_log.jsonl` following doc 13's fixed schema. `armed`
-is written once at job creation, and each occurrence writes its own
-`fired`/`missed` keyed by `(job_id, occurrence_time)` — the recurring
-job's own systemd unit stays installed between occurrences (unlike a
-one-shot job's, which would be deleted after firing — not applicable in
-v1, see ADR-0005), so this log remains the source of truth for "what
-happened, and when."
+and its ADR-0004/0005/0006 amendments for the full event vocabulary.
+Written to `var/audit_log.jsonl` (`jobstore/audit_log.py`, doc 13's
+fixed schema — not `output_files/`, this tool has no Ansible role or
+`output_files/` convention). `armed` is written once at job creation;
+each occurrence writes its own `fired`/`missed`/`completed`/
+`credential_invalid` keyed by `(job_id, occurrence_time)` — the
+recurring job's own systemd unit stays installed between occurrences,
+so this log remains the source of truth for "what happened, and when."
+Not yet forwarded anywhere (M5, syslog forwarding, not built).
 
 ## Syslog forwarding
 
-TODO — see [doc 13](https://github.com/plamen1/automation-design/blob/main/docs/13-syslog-audit-forwarding.md)
+TODO (M5, not built) — see [doc 13](https://github.com/plamen1/automation-design/blob/main/docs/13-syslog-audit-forwarding.md)
 for the fixed schema every project follows (RFC 5424 over UDP,
-`send_syslog.py` copied as-is, one forwarding task per audit-write
-site). Document the four required group_vars here (`syslog_host`,
-`syslog_port`, `reporting_host`, `scripts`) once the role exists — never
-commit real values.
+`send_syslog.py` copied as-is). Unlike every Ansible-wrapped tool here,
+this will be called directly from Python (`var/audit_log.jsonl`'s own
+writer, `jobstore/audit_log.py`), not via an Ansible task — there is no
+task to wire it into. Document the real `syslog_host`/`syslog_port`/
+`reporting_host` values here once M5 exists — never commit real
+values.
 
 ## Repository layout
 
 ```
 schema/            JobRequest (schema/models.py), schema.json export
-tests/             pytest unit tests for the schema
-scripts/           setup-python-env.sh, deploy.sh, rollback.sh
+scheduling/        Recurrence -> OnCalendar= rendering, occurrence math,
+                    job-id generation, the two fixed unit-file templates
+jobstore/          audit_log.py, claims.py (the atomic (job_id,
+                    occurrence_time) mutex), store.py
+helper/            The root-mediated helper (docs/adr/0003/0006) -
+                    dispatch.py (fixed verb allowlist), credential.py
+                    (sole systemd-creds decrypt site), unit_install.py,
+                    cc_client.py (M4 not built - stubbed), cli.py
+netauto_bridge/    The unprivileged netauto <-> helper reshaping layer
+                    (M6) - translate.py (pure), cli.py (the real sudo
+                    call into helper/)
+bin/               catalyst-job-helper, catalyst-job-netauto-entrypoint -
+                    the two thin wrappers both sudoers grants and
+                    netauto's own entry_point actually invoke
+deploy/
+  sudoers.d/        netauto-svc, gnoc-service - this tool's own two
+                    sudoers grants (M7, not yet installed anywhere)
+tests/             pytest unit tests for every module above
+scripts/           setup-python-env.sh, deploy.sh, rollback.sh,
+                    provision-accounts.sh, provision-credential.sh
 docs/
   adr/             Architecture Decision Records
   ROADMAP.md        maturity tracked against doc 10's T1-T5
-roles/              TODO - not yet built (role skeleton, filter_plugins,
-                    CONFIG_<ACTION>.yml task file)
 ```
 
 ## Related design documentation

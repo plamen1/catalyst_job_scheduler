@@ -1,0 +1,11 @@
+#!/bin/sh
+# Unprivileged - this is netauto's own registry.py `entry_point` for
+# the catalyst_job domain (netauto's ADR-0001). Runs as netauto-svc:
+# netauto's dispatch.run() execs this directly with no sudo of its own
+# (netauto-launcher already landed the caller at netauto-svc by the
+# time this runs - automation-design doc 14 §14.4). This script itself
+# never touches anything privileged; netauto_bridge/cli.py re-escalates
+# via its OWN sudo call into bin/catalyst-job-helper (ADR-0006 item 4's
+# second hop), authorized by deploy/sudoers.d/netauto-svc.
+set -e
+exec /opt/automation/catalyst_job_scheduler/.venv/bin/python3 -m netauto_bridge.cli "$@"

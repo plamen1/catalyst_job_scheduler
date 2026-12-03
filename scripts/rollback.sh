@@ -37,7 +37,9 @@ set -euo pipefail
 
 BASE_DIR="${CATALYST_JOB_SCHEDULER_BASE_DIR:-/opt/automation}"
 REPO_NAME="catalyst_job_scheduler"
-SHARED_PATHS="output_files .service-home"
+# Must match deploy.sh's own SHARED_PATHS exactly - see that script's
+# own comment for why this is one directory (var/), not several.
+SHARED_PATHS="var"
 
 LIVE_LINK="$BASE_DIR/$REPO_NAME"
 # Must match deploy.sh's own RELEASES_DIR exactly - scoped under

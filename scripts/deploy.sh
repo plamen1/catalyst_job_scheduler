@@ -190,14 +190,27 @@ KEEP_RELEASES="${CATALYST_JOB_SCHEDULER_KEEP_RELEASES:-5}"
 # OPERATOR_GROUP gets NO write access to code/config at any point.
 ADMIN_GROUP="${CATALYST_JOB_SCHEDULER_ADMIN_GROUP:-netauto-admins}"
 OPERATOR_GROUP="${CATALYST_JOB_SCHEDULER_OPERATOR_GROUP:-netauto-operators}"
-SVC_USER="${CATALYST_JOB_SCHEDULER_SVC_USER:-netauto-svc}"
+# NOT netauto-svc, deliberately - this tool's own real writer of var/
+# is root (the root-mediated helper, ADR-0003/0006 - systemd-creds
+# decrypt needs root, so the helper runs as root via sudo, not as
+# netauto-svc the way every Ansible-wrapped tool's runtime state is
+# written). root has no EPERM limitation chown'ing to OPERATOR_GROUP,
+# unlike netauto-svc (doc 14 §14.3's own "actual fix" explains why that
+# limitation exists for OTHER tools) - so this is simpler here, not a
+# workaround.
+SVC_USER="${CATALYST_JOB_SCHEDULER_SVC_USER:-root}"
 REPO_NAME="catalyst_job_scheduler"
 
 # Paths that must persist across releases - see the "Shared runtime-
 # state directories" header comment above for why these are symlinked
-# into shared/, never copied per-release. Replace with this tool's own
-# real list - see the TODO above.
-SHARED_PATHS="output_files .service-home"
+# into shared/, never copied per-release. One directory, not several -
+# jobstore/store.py's jobs_dir, jobstore/audit_log.py's audit_log_path,
+# and jobstore/claims.py's claims_dir all live under the single var/
+# helper/cli.py's build_context() points at (no .service-home/ either -
+# this tool's own credential is a systemd-creds-encrypted file OUTSIDE
+# the checkout entirely, see scripts/provision-credential.sh, not an
+# Ansible-vault-password file inside it).
+SHARED_PATHS="var"
 
 LIVE_LINK="$BASE_DIR/$REPO_NAME"
 # Scoped under releases/$REPO_NAME/, not a flat releases/ - see the
@@ -345,6 +358,37 @@ fi
 find "$CHECKOUT_DIR" -type d -exec chmod 0755 {} +
 find "$CHECKOUT_DIR" -type f -exec chmod 0644 {} +
 find "$CHECKOUT_DIR" -type f -name "*.sh" -exec chmod 0755 {} +
+# bin/catalyst-job-helper and bin/catalyst-job-netauto-entrypoint are
+# this tool's own two wrappers (docs/adr/0003/0006, M6's netauto_bridge)
+# - committed WITHOUT a .sh suffix, deliberately (both sudoers files
+# under deploy/sudoers.d/ and netauto's own registry.py entry_point
+# reference these exact clean names), so the generic *.sh pattern above
+# never catches them. root:root here, not root:$ADMIN_GROUP - this is
+# what BOTH sudoers grants point at directly, and automation-design
+# doc 14 §14.4's own reasoning for netauto-launcher applies identically:
+# nobody but root should be able to write the file sudo is about to run
+# as root.
+chown root:root "$CHECKOUT_DIR/bin/catalyst-job-helper" "$CHECKOUT_DIR/bin/catalyst-job-netauto-entrypoint"
+chmod 0755 "$CHECKOUT_DIR/bin/catalyst-job-helper" "$CHECKOUT_DIR/bin/catalyst-job-netauto-entrypoint"
+
+# This tool's own per-release venv (doc 11 §11.2 step 7 - one venv per
+# PROJECT, including netauto itself, never shared across them) - NOT
+# netauto's shared .venv. Unlike every Ansible-wrapped tool here,
+# catalyst_job_scheduler's code never runs inside netauto's own Python
+# process at all (netauto.dispatch.run() just execs bin/catalyst-job-
+# netauto-entrypoint as a separate subprocess - see netauto's own
+# ADR-0001) - it needs its own, self-contained interpreter + pydantic,
+# reachable at the stable /opt/automation/catalyst_job_scheduler/.venv
+# path both bin/ wrappers hardcode. Created AFTER the chmod/chown loop
+# above, never before - that loop's own `find "$CHECKOUT_DIR" ...`
+# would otherwise sweep through a freshly-created .venv's own files
+# (none of which are git-tracked) and strip the executable bit off
+# every binary/script inside it.
+echo "==> Creating this release's own .venv and installing the package into it"
+python3 -m venv "$CHECKOUT_DIR/.venv"
+"$CHECKOUT_DIR/.venv/bin/pip" install --upgrade pip -q
+"$CHECKOUT_DIR/.venv/bin/pip" install -r "$CHECKOUT_DIR/requirements.txt" "$CHECKOUT_DIR" -q
+chown -R root:root "$CHECKOUT_DIR/.venv"
 
 echo "==> Setting ownership on shared/ runtime state ($SHARED_DIR)"
 if id "$SVC_USER" >/dev/null 2>&1; then

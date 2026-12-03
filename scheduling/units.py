@@ -12,7 +12,7 @@ on disk, a unit name, or a command line.
 Fire-time process chain (docs/adr/0003 Decision/docs/adr/0006 Decision 4,
 settled here since no ADR had pinned down which account runs `fire`):
 the installed *timer* fires the *service*, which runs as `gnoc-service`
-(docs/adr/0001/0003's dedicated execution identity) - not root, and not
+(docs/adr/0003's dedicated execution identity) - not root, and not
 `netauto-svc`. `systemd-creds decrypt` needs root when the host has no
 TPM (unverified for the real host - see docs/ROADMAP.md), so the service
 unit's `ExecStart=` re-escalates through `sudo` to the same root-mediated
