@@ -1,13 +1,19 @@
-# Dev/CI tooling — not required to run the playbooks themselves.
-# See automation-design doc 03 §3.2 for what each tool is for.
+# Dev/CI tooling, plus this repo's own real code dependencies
+# (pydantic) - this tool has no Ansible role at all (ADR-0003/0006, and
+# netauto's own ADR-0001 - see docs/ROADMAP.md's M3/M6 entries), so
+# unlike obj_fw_block/aws_prefix_update/netbox there is no separate
+# "what Galaxy/Ansible needs underneath" category here - everything
+# below is either this tool's own runtime dependency or dev/lint/test
+# tooling, never both-but-different. requirements.txt is the narrower
+# subset the LIVE deployment venv actually installs (pydantic only) -
+# see that file's own header. `pydantic` appearing in BOTH files is
+# deliberate, not an oversight: the dev venv needs to test against the
+# exact same version the live venv runs.
 #
-# HOW TO INSTALL THIS (on a Linux box — most of these tools don't run
-# natively on Windows; `ansible-lint` specifically cannot run on
-# Windows at all, missing the POSIX `grp` module):
+# HOW TO INSTALL THIS:
 #
-#   Automatic (recommended) — installs this file plus everything else
-#   this project needs (venv, Galaxy collections, the pre-commit git
-#   hook):
+#   Automatic (recommended) — installs this file plus the pre-commit
+#   git hook:
 #     ./scripts/setup-python-env.sh
 #
 #   Manual, if you'd rather not run the script:
@@ -15,7 +21,6 @@
 #     source .venv/bin/activate
 #     pip install --upgrade pip
 #     pip install -r requirements-dev.txt
-#     ansible-galaxy collection install -r requirements.yml
 #     pre-commit install
 #
 # **`pre-commit install` is not optional, and is easy to forget** —
@@ -23,51 +28,17 @@
 # own (real, confirmed gap on aws_prefix_update, 2026-10-15 — see that
 # repo's docs/ROADMAP.md). The setup script above exists specifically
 # so this step is never skipped.
-#
-# No Python file in this tool imports `ansible` directly (every filter
-# plugin is plain, duck-typed Python) — so black/flake8/mypy/bandit/
-# pytest/detect-secrets all run fine without `ansible-core` installed
-# at all. `ansible-lint` is the one tool that genuinely needs it, to
-# lint the YAML task files.
-#
-# Real version-skew finding against the Automation VM (carried forward
-# from obj_fw_block/aws_prefix_update's own requirements-dev.txt,
-# unverified yet on THIS tool specifically — re-check before assuming
-# it still applies): that machine ran Python 3.9 at the time, and every
-# PyPI `ansible-lint` release >=25 requires Python >=3.10 — a pinned
-# floor makes `pip install -r requirements-dev.txt` fail OUTRIGHT.
-# `ansible-lint` is left deliberately UNPINNED below for exactly this
-# reason. Re-confirm the automation VM's actual Python version before
-# changing this.
 pydantic>=2,<3
 pytest>=8
 black>=24
 flake8>=7
 mypy>=1.10
 bandit>=1.7
+# This repo's only YAML file is .pre-commit-config.yaml itself - kept
+# for that, not for any Ansible task file (none exist here).
 yamllint>=1.35
 pre-commit>=3
 # Pin this to match .pre-commit-config.yaml's own detect-secrets hook
 # `rev:` exactly — the two running different versions is how a
 # baseline silently drifts between a local run and CI.
 detect-secrets==1.5.0
-
-# Below this line: CI-only (ansible-lint cannot run on Windows; these
-# aren't needed for any of the tools above).
-ansible-core>=2.13
-ansible-lint
-# This tool connects to Catalyst Center over its REST API (httpapi
-# connection method, doc 01 §1.7 — NOT network_cli; there is no device
-# CLI session here, unlike obj_fw_block/aws_prefix_update). The real
-# instance runs Catalyst Center 3.2.3 (confirmed 2026-12-02). Use the
-# `cisco.catalystcenter` collection, NOT `cisco.dnac` (deprecated, being
-# removed from Ansible 14) - checked 2026-12-02, neither Cisco's
-# versioned API docs (newest published: 3.1.6) nor this collection's own
-# compatibility matrix (tops out at Catalyst Center 3.1.3.0) confirm
-# 3.2.3 - see docs/ROADMAP.md's T1 "Idempotent role" item. TODO once the
-# role is built: confirm whether `cisco.catalystcenter`'s own httpapi
-# plugin needs `catalystcentersdk` installed separately on the
-# controller, or whether `requirements.yml` pinning the collection is
-# sufficient on its own - check the collection's real install docs
-# against the ACTUAL 3.2.3 instance, not the 3.1.3.0-era matrix, before
-# assuming either way.

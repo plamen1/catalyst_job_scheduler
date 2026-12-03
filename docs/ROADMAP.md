@@ -12,7 +12,7 @@ real-run finding will live in `docs/findings/<component>.md` once
 there's a real executor to find bugs in. This file points at those
 rather than narrating them.
 
-## Current maturity: pre-T1 — M1/M2/M3/M6 of 7 built, M4/M5 not yet started (2026-10-28, scope revised 2026-12-02, build started 2026-12-03)
+## Current maturity: pre-T1 — M1/M2/M3/M6/M7 of 7 built (code only, nothing run on a real host yet), M4/M5 not yet started (2026-10-28, scope revised 2026-12-02, build started 2026-12-03)
 
 This tool was scoped entirely through a design conversation before any
 Ansible role or Catalyst Center API integration was written (doc 11
@@ -259,10 +259,65 @@ merged with tests and this file updated:
       on the tool owner's existing automation VM, once M7 exists - not
       this dev machine, which has no `sudo`/systemd/Catalyst Center
       access of any kind.
-- [ ] **M7 — deploy material**: `useradd`/sudoers/unit installation/
-      credential provisioning scripts. Molecule belongs here, if
-      anywhere, once there's an actual role/host target to verify
-      against.
+- [x] **M7 — deploy material** (code written, nothing run on a real
+      host yet): `scripts/provision-accounts.sh` (creates
+      `gnoc-service`; confirms `netauto-svc` already exists - doesn't
+      create netauto's own shared accounts, that's its own bootstrap),
+      `scripts/provision-credential.sh` (interactive, prompts for the
+      CC master credential with no echo, `systemd-creds encrypt`s it -
+      this tool's own first real use of `systemd-creds` anywhere),
+      `deploy/sudoers.d/{netauto-svc,gnoc-service}` (two disjoint
+      grants - creation-time verbs vs. `fire` only, matching ADR-0003/
+      0006's own design exactly), `bin/{catalyst-job-helper,
+      catalyst-job-netauto-entrypoint}` (the two thin wrappers both
+      sudoers grants and netauto's own `entry_point` actually invoke).
+
+      `scripts/deploy.sh`/`rollback.sh` (day-one skeleton, generic
+      template) had never been updated for this tool's *real* shape -
+      `SHARED_PATHS` still said `output_files .service-home` (fw/
+      aws_prefix's own Ansible-vault/output_files convention, which
+      this tool never had) instead of the single `var/` directory
+      `jobstore/` actually uses, and `SVC_USER` defaulted to
+      `netauto-svc`, which never writes this tool's runtime state at
+      all - the root-mediated helper does, running as root (systemd-
+      creds decrypt needs root), not netauto-svc. Both fixed.
+      `deploy.sh` also gained the step no sibling tool needed: creating
+      this release's own `.venv` (one per project, never netauto's
+      shared one - doc 11 §11.2 step 7) and installing the package
+      into it, after the existing chmod/chown loop runs (not before -
+      that loop's own `find` would otherwise strip the executable bit
+      off everything inside a freshly-created `.venv`).
+
+      Added `pyproject.toml`/`requirements.txt` - neither existed
+      before this (a real, pre-existing gap: without them, `pip
+      install .` didn't even work, regardless of M7). Removed
+      `.ansible-lint` and the `ansible-core`/`ansible-lint`/
+      `cisco.catalystcenter` entries `requirements-dev.txt` inherited
+      from the generic template - none of it ever applied (no Ansible
+      role exists or ever will, ADR-0003/0006), and
+      `scripts/setup-python-env.sh`'s own `ansible-galaxy collection
+      install -r requirements.yml` step would have failed outright
+      (that file never existed). `.gitignore`'s stale `output_files/`/
+      `.service-home/` entries replaced with `var/` for the same
+      reason, plus a comment on why the credential file needs no
+      gitignore entry at all (it lives outside the checkout entirely).
+
+      **Deliberately NOT done here, and why**: no Molecule scenario -
+      this tool has no Ansible role to test one against (doc 11 §11.2
+      step 5's own Molecule requirement is conditioned on an Ansible
+      role existing at all). `docs/findings/molecule-applicability.md`
+      not written either - there's nothing to find yet, only a
+      structural "doesn't apply" to note, which this entry already
+      does.
+
+      **Nothing in M7 has run on a real host.** `systemd-creds`
+      support, the sudoers grants' own `visudo -cf` validation,
+      whether `sudo` from inside the fire-time systemd unit needs
+      `requiretty` disabled, and the two bin/ wrappers' own real
+      behavior are all still exactly as unverified as M1 left them -
+      writing the scripts correctly is not the same as having run
+      them. Real testing happens on the tool owner's existing
+      automation VM, once this is pulled there - not this dev machine.
 
 **Honest state, not "stable" and not tagged**: M1–M3 and M6 are
 complete and unit tested, but unverified against a real systemd host, a
@@ -293,10 +348,15 @@ Center/switch pair) can actually be attempted.
       (2026-10-28), **nothing enforces staleness automatically**;
       re-run `python -m schema.export_schema` after every
       `models.py` change, same caveat as every sibling tool.
-- [ ] Idempotent role — **not started.** Tool owner confirmed the real
-      instance runs **Catalyst Center 3.2.3** (2026-12-02). Checked
-      against Cisco's own developer docs the same day, not from recall
-      — findings, not yet acted on in code:
+- [ ] Idempotent role — **retitled by reality, not abandoned: "role"
+      means `helper/cc_client.py` (M4), not an Ansible role** (none
+      exists, ADR-0003/0006). Every API finding below still applies
+      directly to that client's own implementation - Cisco's REST API
+      doesn't care whether the caller is Ansible's httpapi connection
+      plugin or a plain Python `requests` call. Tool owner confirmed
+      the real instance runs **Catalyst Center 3.2.3** (2026-12-02).
+      Checked against Cisco's own developer docs the same day, not
+      from recall — findings, not yet acted on in code:
       - **No 3.2.3-specific API reference exists on Cisco's docs site.**
         `developer.cisco.com/docs/catalyst-center/3-2-3/` 404s; the
         newest published API reference is **3.1.6** (the changelog's
@@ -346,17 +406,23 @@ Center/switch pair) can actually be attempted.
       `cisco.catalystcenter` httpapi plugin shape matches 3.1.6's docs,
       and whether its systemd version renders a non-UTC `OnCalendar=`
       timezone correctly for recurring jobs.
-- [ ] Static analysis running for real — `black`/`flake8`/`mypy`/
-      `bandit`/`pytest` all pass locally on `schema/`+`tests/` as of
-      2026-10-28; `yamllint`/`ansible-lint` not yet run anywhere (no
-      YAML task files exist yet to lint).
-- [ ] `requirements.yml` — not created yet; needs a `cisco.catalystcenter`
-      collection pin once the role starts (not `cisco.dnac` — deprecated,
-      see the Idempotent-role item above). Pin to its real version once
-      confirmed against the actual 3.2.3 instance, not assumed from the
-      collection's own matrix (which tops out at Catalyst Center 3.1.3.0).
-- [ ] Molecule `default` scenario — not started, blocked on the role
-      existing at all.
+- [x] Static analysis running for real — `black`/`mypy`/`bandit`/
+      `pytest` all pass on every module built so far (M1-M3/M6/M7,
+      169 tests as of M7). `ansible-lint`/`flake8` dropped from
+      `requirements-dev.txt` (M7) - no YAML task file or Python file
+      needing either exists, or ever will (no Ansible role, see
+      below). `yamllint` kept for `.pre-commit-config.yaml` alone.
+- [x] `requirements.yml` — **will never exist.** The Idempotent-role
+      item above assumed an Ansible httpapi role against
+      `cisco.catalystcenter`; ADR-0003/0006 built a plain root-mediated
+      helper instead (`helper/`, M3), confirmed structurally compatible
+      with `netauto` via that repo's own
+      `docs/adr/0001-python-helper-domain-kind.md` (M6). This item is
+      moot, not pending.
+- [x] Molecule `default` scenario — **will never exist**, same reason:
+      Molecule tests an Ansible role; this tool has none. Real
+      verification is M7's own real-host checklist instead (see M7's
+      entry above and `docs/ROADMAP.md`'s "Open questions" section).
 - [x] Unit tests (pytest) for the schema — `tests/test_models.py`, 17
       cases, passing.
 - [x] `.pre-commit-config.yaml` with `detect-secrets` — committed

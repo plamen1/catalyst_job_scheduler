@@ -116,9 +116,6 @@ pip install --upgrade pip $PIP_TRUSTED_HOSTS -q
 echo "==> Installing dev/lint/test tooling (requirements-dev.txt)"
 pip install -r requirements-dev.txt $PIP_TRUSTED_HOSTS -q
 
-echo "==> Installing Ansible Galaxy collections (requirements.yml)"
-ansible-galaxy collection install -r requirements.yml
-
 echo "==> Installing pre-commit git hook"
 pre-commit install
 
@@ -140,8 +137,8 @@ echo "    black --check <paths from .pre-commit-config.yaml's own black hook>"
 echo "    flake8 --max-line-length=100 <same paths>"
 echo "    mypy <same paths>"
 echo "    bandit -r <same paths>"
-echo "    ansible-lint"
 echo ""
-echo "==> If this tool uses Molecule, see its own molecule/<scenario>/"
-echo "    requirements.yml and run 'molecule test' separately - not part"
-echo "    of this script, since not every tool here uses it."
+echo "==> This tool has no Ansible role (ADR-0003/0006) - no requirements.yml,"
+echo "    no ansible-lint, no Molecule. Real-host verification (systemd-creds,"
+echo "    sudo, systemctl) happens on the automation VM, not here - see"
+echo "    docs/ROADMAP.md's M7 entry."

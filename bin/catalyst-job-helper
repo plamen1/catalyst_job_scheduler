@@ -1,0 +1,21 @@
+#!/bin/sh
+# Root-owned (0755 root:root) on a real deployment - this is what BOTH
+# deploy/sudoers.d/netauto-svc and deploy/sudoers.d/gnoc-service point
+# at, via the stable top-level /opt/automation/catalyst_job_scheduler
+# symlink (scripts/deploy.sh repoints that symlink atomically on every
+# release, so this absolute path always resolves to whichever release
+# is currently live - see that script's own header comment).
+#
+# No SETENV on either sudoers grant (see those files' own header for
+# why) - nothing crosses the sudo boundary from the caller. That's
+# fine here, unlike netauto's own launcher (automation-design doc 14
+# §14.4): helper/cli.py's own defaults for CATALYST_JOB_REPO/
+# CATALYST_JOB_CREDENTIAL already match this exact deployment layout,
+# so there is nothing that needs injecting from a trusted root script
+# the way ANSIBLE_VAULT_PASSWORD_FILE etc. do for netauto-launcher.
+#
+# Called by its absolute path, never via $0/PATH resolution - this
+# script is only ever invoked by sudo with the full path sudoers
+# itself names, never symlinked to.
+set -e
+exec /opt/automation/catalyst_job_scheduler/.venv/bin/python3 -m helper.cli "$@"

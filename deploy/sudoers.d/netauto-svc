@@ -1,0 +1,46 @@
+# Installed as /etc/sudoers.d/catalyst-job-netauto-svc, 0440 root:root.
+# ALWAYS validate before installing: `visudo -cf deploy/sudoers.d/netauto-svc`
+# A broken file dropped straight into /etc/sudoers.d/ can take sudo
+# down for the whole host - see automation-design doc 14 §14.4.
+#
+# netauto-svc is the account every `netauto catalyst_job <action>`
+# call already lands at (automation-design doc 14's own sudo chain,
+# unchanged by this tool - see netauto's own registry.py entry for the
+# catalyst_job domain and its ADR-0001). This grant is the SECOND sudo
+# hop (ADR-0006 item 4) - netauto_bridge/cli.py, running as netauto-svc,
+# re-escalates into bin/catalyst-job-helper to reach anything
+# privileged (systemd-creds decrypt, a live Catalyst Center call,
+# writing a systemd unit file).
+#
+# Deliberately its OWN file, NOT added to netauto's own
+# netauto-operators/netauto-admins sudoers rule - that rule authorizes
+# netauto-launcher with no argument restriction, correct for a human
+# who needs every domain/action. This grant is scoped to exactly the
+# verbs the catalyst_job domain's own action_tags expose (registry.py
+# deliberately excludes "fire" - see that entry's own comment) - a
+# compromise of netauto-svc therefore cannot reach the fire verb
+# through this path at all, only through gnoc-service's own separate
+# grant (deploy/sudoers.d/gnoc-service) and the real systemd unit that
+# triggers it.
+#
+# Real argument validation lives inside bin/catalyst-job-helper itself
+# (helper/cli.py's parse_argv + helper/dispatch.py's per-verb checks),
+# not in sudoers' own argument matching - automation-design doc 14
+# §14.10 item 3's own warning applies here too: sudoers wildcard
+# matching on a multi-word command line is fragile and offers no real
+# validation on its own. The `*` wildcards below only gate WHICH verb
+# may be invoked at all, never whether a given job_id/request payload
+# is actually valid.
+#
+# NO SETENV - letting the caller pass environment variables through
+# sudo (PYTHONPATH, LD_PRELOAD, or SUDO_USER itself) would be
+# arbitrary-code-execution-as-root, or forged attribution. Nothing
+# needs to cross this boundary from the caller - see
+# bin/catalyst-job-helper's own header for why its defaults already
+# match this deployment without any injected environment.
+netauto-svc ALL=(root) NOPASSWD: /opt/automation/catalyst_job_scheduler/bin/catalyst-job-helper list-catalyst-centers
+netauto-svc ALL=(root) NOPASSWD: /opt/automation/catalyst_job_scheduler/bin/catalyst-job-helper list-templates --request *
+netauto-svc ALL=(root) NOPASSWD: /opt/automation/catalyst_job_scheduler/bin/catalyst-job-helper preview --request *
+netauto-svc ALL=(root) NOPASSWD: /opt/automation/catalyst_job_scheduler/bin/catalyst-job-helper arm --request *
+netauto-svc ALL=(root) NOPASSWD: /opt/automation/catalyst_job_scheduler/bin/catalyst-job-helper stop *
+netauto-svc ALL=(root) NOPASSWD: /opt/automation/catalyst_job_scheduler/bin/catalyst-job-helper status *

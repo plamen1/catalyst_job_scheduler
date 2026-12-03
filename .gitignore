@@ -16,16 +16,22 @@ __pycache__/
 **/vault_pass*
 **/.vault_pass*
 
-# HOME= for the gnoc-service systemd units (deploy/systemd/) - holds
-# Ansible's own ~/.ansible/tmp/ etc. for a service account with no real
-# home directory. Runtime service state, never source. Same pattern as
-# aws_prefix_update's aws-prefix-svc.
-.service-home/
+# This tool's own single runtime-state directory (jobstore/store.py's
+# jobs_dir, jobstore/claims.py's claims_dir, jobstore/audit_log.py's
+# audit_log_path - all under one var/, see helper/cli.py's
+# build_context()). No .service-home/ or output_files/ here at all -
+# unlike every Ansible-wrapped tool in this program, this tool has no
+# Ansible vault file and no output_files/ convention (M1-M6, no
+# Ansible role exists). See scripts/deploy.sh's own "Shared runtime-
+# state directories" header comment for why this isn't copied per
+# release either, once deployed via tag-pinning.
+var/
 
-# Runtime output - local-only by design (see scripts/deploy.sh's own
-# "Shared runtime-state directories" header comment for why this isn't
-# copied per release either, once deployed via tag-pinning).
-output_files/
+# The CC master credential (docs/adr/0006) is NOT inside this checkout
+# at all - it's a systemd-creds-encrypted file at
+# /etc/credstore.encrypted/catalyst_job_master_credential
+# (scripts/provision-credential.sh), outside the tree entirely. Nothing
+# to gitignore for it here.
 
 # authentication/ and inventories/{testing,production} are
 # DELIBERATELY NOT listed here - see aws_prefix_update's own .gitignore
@@ -37,5 +43,6 @@ output_files/
 
 # Generated systemd unit files themselves are never tracked here - they
 # get written straight to /etc/systemd/system on the automation VM by
-# the root-mediated sudo helper (docs/adr/0001), not checked out from
-# this repo.
+# the root-mediated sudo helper (docs/adr/0003, amended by
+# docs/adr/0006 - helper/unit_install.py), not checked out from this
+# repo.
