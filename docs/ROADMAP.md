@@ -12,7 +12,7 @@ real-run finding will live in `docs/findings/<component>.md` once
 there's a real executor to find bugs in. This file points at those
 rather than narrating them.
 
-## Current maturity: pre-T1 — M3 of 7 built (2026-10-28, scope revised 2026-12-02, build started 2026-12-03)
+## Current maturity: pre-T1 — M1/M2/M3/M6 of 7 built, M4/M5 not yet started (2026-10-28, scope revised 2026-12-02, build started 2026-12-03)
 
 This tool was scoped entirely through a design conversation before any
 Ansible role or Catalyst Center API integration was written (doc 11
@@ -219,28 +219,64 @@ merged with tests and this file updated:
 - [ ] **M5 — missed-job sweep + notifier.** Every Webex/syslog message
       includes `requester` (tool-owner-confirmed 2026-12-03 — tracked as
       a test assertion once the notifier exists).
-- [ ] **M6 — `netauto` wiring** as a `kind="python_helper"` domain
-      (`netauto`'s own ADR-0001, resolved while building M3 - see that
-      entry above) - a `registry.py` `Domain` entry pointing
-      `entry_point` at `helper/cli.py`, plus the two sudoers files
-      (netauto-svc → creation-time verbs, gnoc-service → `fire` only).
-      Not `fw`/`aws_prefix`/`netbox`'s Ansible shape - this tool has no
-      playbook.
+- [x] **M6 — `netauto` wiring**, built out of order (ahead of M4/M5,
+      which need real inputs from the tool owner this doesn't). Two
+      new pieces:
+      - `netauto`'s own `registry.py` gained a `catalyst_job`
+        `Domain(kind="python_helper")` entry (that repo's own
+        ADR-0001, resolved while building M3 - see that entry above).
+        Deliberately **excludes `fire`** from `action_tags` - `fire`
+        is reachable only through the fire-time systemd unit's own
+        direct sudo call (`gnoc-service`'s dedicated sudoers line),
+        never through netauto-svc, so offering it as a netauto command
+        would offer something that can never actually succeed.
+      - This repo's own new `netauto_bridge/` package - the
+        unprivileged reshaping layer `netauto`'s uniform
+        `<entry_point> <action> --env <name> --request '<json>'` call
+        needs before it can reach `helper/cli.py`'s own verb-specific
+        argv shape (bare positional `job_id` for `stop`/`status`,
+        `--request` JSON for `arm`/`list-templates`/`preview`, no args
+        for `list-catalyst-centers`). `translate.py` is pure and fully
+        tested; `cli.py` re-escalates via its own `sudo` call into the
+        root-mediated helper - ADR-0006 item 4's second hop
+        ("netauto's human-invoked CLI needs this secret... an
+        interactive, sudo'd call path"), not built as part of M3
+        because M3 is the root-owned side of that call, not the
+        netauto-svc side.
+
+      21 new tests across both repos (netauto: 348 passed, 2 skipped,
+      up from 338; this repo: 169 passed, up from 148). `black`/`mypy`/
+      `bandit` clean in both.
+
+      **Still not real**: no `bin/catalyst-job-netauto-entrypoint` or
+      `bin/catalyst-job-helper` is actually installed anywhere: no
+      sudoers file for either hop (netauto-svc → creation-time verbs;
+      gnoc-service → `fire` only) exists; `NETAUTO_CATALYST_JOB_REPO`
+      has never pointed at a real checkout. All of that is M7. A human
+      typing `netauto catalyst_job arm ...` on this dev machine today
+      would fail at the very first hop - there is no `sudo` here at
+      all - regardless of anything built in M3/M6. Real testing happens
+      on the tool owner's existing automation VM, once M7 exists - not
+      this dev machine, which has no `sudo`/systemd/Catalyst Center
+      access of any kind.
 - [ ] **M7 — deploy material**: `useradd`/sudoers/unit installation/
       credential provisioning scripts. Molecule belongs here, if
       anywhere, once there's an actual role/host target to verify
       against.
 
-**Honest state, not "stable" and not tagged**: M1–M3 are complete and
-unit tested, but unverified against a real systemd host, a real sudo
-chain, or a real Catalyst Center 3.2.3 instance — none of which exist
-yet for this tool (same two-machine split `aws_prefix_update`/
-`obj_fw_block` already use for real-host verification once there's
-something to run there). M3's `list-catalyst-centers`/`list-templates`/
-`preview`/`fire`/`status` verbs are real plumbing wired to a
-deliberately-failing client (M4 not built). Still pre-T1 until M6/M7
-land and T1's exit criteria (reliable convergence against a lab
-Catalyst Center/switch pair) can actually be attempted.
+**Honest state, not "stable" and not tagged**: M1–M3 and M6 are
+complete and unit tested, but unverified against a real systemd host, a
+real sudo chain, or a real Catalyst Center 3.2.3 instance — none of
+which exist yet for this tool (same two-machine split
+`aws_prefix_update`/`obj_fw_block` already use for real-host
+verification once there's something to run there; here it'll be the
+tool owner's own existing automation VM). M3's
+`list-catalyst-centers`/`list-templates`/`preview`/`fire`/`status`
+verbs are real plumbing wired to a deliberately-failing client (M4 not
+built). M6 wires `netauto` to call into M3, but nothing is actually
+installed on any host yet (M7). Still pre-T1 until M4/M5/M7 land and
+T1's exit criteria (reliable convergence against a lab Catalyst
+Center/switch pair) can actually be attempted.
 
 ---
 
@@ -393,7 +429,12 @@ The guardrails below substitute for it; none are built yet.
       per `(job_id, occurrence_time)`, not per job id. A rejected
       auth call at fire time writes `credential_invalid`, alerts once,
       and must not retry.
-- [ ] Run via `netauto`, not raw `ansible-playbook` — not wired in yet.
+- [x] Run via `netauto`, not raw `ansible-playbook` — wired 2026-12-03
+      (M6, `netauto`'s own `catalyst_job` domain + this repo's
+      `netauto_bridge/`). Not installed on any real host yet (M7) -
+      `ansible-playbook` was never applicable to this tool to begin
+      with (no Ansible role exists), so this item really tracks "goes
+      through netauto's own front door," which it now does.
 - [ ] Negative Molecule scenario proving every guardrail above actually
       rejects what it claims to — blocked on the guardrails themselves
       existing first.
