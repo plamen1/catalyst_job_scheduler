@@ -1,0 +1,336 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from helper.cc_client import CatalystCenterAuthRejected
+from helper.dispatch import ALLOWED_VERBS, HelperContext, HelperError, dispatch
+from jobstore import audit_log
+from scheduling.calendar import occurrence_key
+
+
+class FakeCCClient:
+    def __init__(self):
+        self.deploy_result = {"devices": [{"device": "sw1", "status": "success"}]}
+        self.deploy_raises = None
+        self.catalyst_centers = [{"name": "dc-east"}]
+        self.templates = [{"id": "vlan-prune-v3"}]
+        self.preview_result = {"would_change": ["sw1"]}
+        self.status_result = {"state": "done"}
+
+    def list_catalyst_centers(self):
+        return self.catalyst_centers
+
+    def list_templates(self, catalyst_center):
+        return self.templates
+
+    def preview(self, catalyst_center, template_id):
+        return self.preview_result
+
+    def deploy(self, catalyst_center, template_id):
+        if self.deploy_raises is not None:
+            raise self.deploy_raises
+        return self.deploy_result
+
+    def status(self, catalyst_center, deployment_id):
+        return self.status_result
+
+
+@pytest.fixture
+def ctx(tmp_path):
+    return HelperContext(
+        jobs_dir=tmp_path / "jobs",
+        audit_log_path=tmp_path / "audit_log.jsonl",
+        claims_dir=tmp_path / "claims",
+        units_dir=tmp_path / "units",
+        helper_path="/opt/x/bin/catalyst-job-helper",
+        cc_client=FakeCCClient(),
+    )
+
+
+def _future(minutes=10):
+    return datetime.now(timezone.utc) + timedelta(minutes=minutes)
+
+
+def _arm_payload(**overrides):
+    base = dict(
+        catalyst_center="dc-east",
+        template_id="vlan-prune-v3",
+        recurrence={"frequency": "daily", "time": "02:00", "timezone": "UTC"},
+        justification="nightly prune",
+    )
+    base.update(overrides)
+    return base
+
+
+# --- allowlist / sudo_user guard --------------------------------------------
+
+
+def test_unknown_verb_rejected(ctx):
+    with pytest.raises(HelperError, match="unknown verb"):
+        dispatch("nuke", {}, sudo_user="alice", ctx=ctx)
+
+
+def test_empty_sudo_user_rejected(ctx):
+    with pytest.raises(HelperError, match="sudo_user is required"):
+        dispatch("list-catalyst-centers", {}, sudo_user="", ctx=ctx)
+
+
+def test_allowed_verbs_matches_adr_0006():
+    assert set(ALLOWED_VERBS) == {
+        "list-catalyst-centers",
+        "list-templates",
+        "preview",
+        "arm",
+        "stop",
+        "fire",
+        "status",
+    }
+
+
+# --- arm ---------------------------------------------------------------------
+
+
+def test_arm_persists_job_and_writes_units(ctx):
+    result = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    job_id = result["job_id"]
+    assert job_id.startswith("cj-")
+    assert (ctx.units_dir / f"catalyst-job-{job_id}.timer").is_file()
+    assert (ctx.units_dir / f"catalyst-job-{job_id}.service").is_file()
+    assert audit_log.has_event(ctx.audit_log_path, job_id, "armed")
+
+
+def test_arm_stamps_requester_from_sudo_user_not_payload(ctx):
+    # ADR-0006 item 7 - even if a caller tried to pass its own requester,
+    # arm must ignore it and use sudo_user instead.
+    payload = _arm_payload(requester="someone-else")
+    result = dispatch("arm", payload, sudo_user="alice", ctx=ctx)
+    [event] = audit_log.events_for_job(ctx.audit_log_path, result["job_id"])
+    assert event["requester"] == "alice"
+
+
+def test_arm_rejects_invalid_recurrence(ctx):
+    payload = _arm_payload(
+        recurrence={"frequency": "weekly", "time": "02:00", "timezone": "UTC"}
+    )
+    with pytest.raises(HelperError, match="invalid job request"):
+        dispatch("arm", payload, sudo_user="alice", ctx=ctx)
+
+
+def test_arm_rejects_start_date_too_close(ctx):
+    payload = _arm_payload(
+        recurrence={
+            "frequency": "daily",
+            "time": "02:00",
+            "timezone": "UTC",
+            "start_date": _future(minutes=1).isoformat(),
+        }
+    )
+    with pytest.raises(HelperError, match="invalid job request"):
+        dispatch("arm", payload, sudo_user="alice", ctx=ctx)
+
+
+# --- stop ----------------------------------------------------------------
+
+
+def test_stop_unknown_job_rejected(ctx):
+    with pytest.raises(HelperError, match="no such job"):
+        dispatch("stop", {"job_id": "cj-missing"}, sudo_user="alice", ctx=ctx)
+
+
+def test_stop_writes_event_with_original_requester_and_stopped_by(ctx):
+    armed = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    job_id = armed["job_id"]
+    dispatch("stop", {"job_id": job_id}, sudo_user="bob", ctx=ctx)
+    events = audit_log.events_for_job(ctx.audit_log_path, job_id)
+    stopped = [e for e in events if e["action"] == "stopped"][0]
+    assert stopped["requester"] == "alice"
+    assert stopped["stopped_by"] == "bob"
+
+
+# --- fire ------------------------------------------------------------------
+
+
+def test_fire_unknown_job_rejected(ctx):
+    with pytest.raises(HelperError, match="no such job"):
+        dispatch("fire", {"job_id": "cj-missing"}, sudo_user="gnoc-service", ctx=ctx)
+
+
+def test_fire_success_writes_fired_then_completed(ctx):
+    armed = dispatch(
+        "arm",
+        _arm_payload(
+            recurrence={"frequency": "daily", "time": "02:00", "timezone": "UTC"}
+        ),
+        sudo_user="alice",
+        ctx=ctx,
+    )
+    job_id = armed["job_id"]
+    now = datetime(2027, 1, 1, 2, 0, tzinfo=timezone.utc)
+
+    result = dispatch(
+        "fire", {"job_id": job_id}, sudo_user="gnoc-service", ctx=ctx, now=now
+    )
+
+    assert result["status"] == "completed"
+    actions = [
+        e["action"] for e in audit_log.events_for_job(ctx.audit_log_path, job_id)
+    ]
+    assert actions == ["armed", "fired", "completed"]
+    fired = audit_log.events_for_job(ctx.audit_log_path, job_id)[1]
+    assert fired["requester"] == "alice"
+    assert fired["fired_by"] == "gnoc-service"
+    assert fired["occurrence_time"] == occurrence_key(now)
+
+
+def test_fire_outside_tolerance_writes_missed(ctx):
+    armed = dispatch(
+        "arm",
+        _arm_payload(
+            recurrence={"frequency": "daily", "time": "02:00", "timezone": "UTC"}
+        ),
+        sudo_user="alice",
+        ctx=ctx,
+    )
+    job_id = armed["job_id"]
+    way_off = datetime(2027, 1, 1, 14, 0, tzinfo=timezone.utc)  # noon off from 02:00
+
+    result = dispatch(
+        "fire", {"job_id": job_id}, sudo_user="gnoc-service", ctx=ctx, now=way_off
+    )
+
+    assert result["status"] == "missed"
+    actions = [
+        e["action"] for e in audit_log.events_for_job(ctx.audit_log_path, job_id)
+    ]
+    assert actions == ["armed", "missed"]
+
+
+def test_fire_second_call_for_same_occurrence_is_already_claimed(ctx):
+    armed = dispatch(
+        "arm",
+        _arm_payload(
+            recurrence={"frequency": "daily", "time": "02:00", "timezone": "UTC"}
+        ),
+        sudo_user="alice",
+        ctx=ctx,
+    )
+    job_id = armed["job_id"]
+    now = datetime(2027, 1, 1, 2, 0, tzinfo=timezone.utc)
+
+    first = dispatch(
+        "fire", {"job_id": job_id}, sudo_user="gnoc-service", ctx=ctx, now=now
+    )
+    second = dispatch(
+        "fire", {"job_id": job_id}, sudo_user="gnoc-service", ctx=ctx, now=now
+    )
+
+    assert first["status"] == "completed"
+    assert second["status"] == "already_claimed"
+    actions = [
+        e["action"] for e in audit_log.events_for_job(ctx.audit_log_path, job_id)
+    ]
+    assert actions == ["armed", "fired", "completed"]  # unchanged by the second call
+
+
+def test_fire_skips_without_audit_event_when_job_already_stopped(ctx):
+    armed = dispatch(
+        "arm",
+        _arm_payload(
+            recurrence={"frequency": "daily", "time": "02:00", "timezone": "UTC"}
+        ),
+        sudo_user="alice",
+        ctx=ctx,
+    )
+    job_id = armed["job_id"]
+    dispatch("stop", {"job_id": job_id}, sudo_user="alice", ctx=ctx)
+    now = datetime(2027, 1, 1, 2, 0, tzinfo=timezone.utc)
+
+    result = dispatch(
+        "fire", {"job_id": job_id}, sudo_user="gnoc-service", ctx=ctx, now=now
+    )
+
+    assert result == {"job_id": job_id, "status": "skipped", "reason": "stopped"}
+    actions = [
+        e["action"] for e in audit_log.events_for_job(ctx.audit_log_path, job_id)
+    ]
+    assert actions == ["armed", "stopped"]  # fire added nothing
+
+
+def test_fire_credential_rejected_writes_credential_invalid_not_completed(ctx):
+    ctx.cc_client.deploy_raises = CatalystCenterAuthRejected("password rotated")
+    armed = dispatch(
+        "arm",
+        _arm_payload(
+            recurrence={"frequency": "daily", "time": "02:00", "timezone": "UTC"}
+        ),
+        sudo_user="alice",
+        ctx=ctx,
+    )
+    job_id = armed["job_id"]
+    now = datetime(2027, 1, 1, 2, 0, tzinfo=timezone.utc)
+
+    result = dispatch(
+        "fire", {"job_id": job_id}, sudo_user="gnoc-service", ctx=ctx, now=now
+    )
+
+    assert result["status"] == "credential_invalid"
+    actions = [
+        e["action"] for e in audit_log.events_for_job(ctx.audit_log_path, job_id)
+    ]
+    assert actions == ["armed", "fired", "credential_invalid"]
+
+
+# --- list-catalyst-centers / list-templates / preview / status -------------
+
+
+def test_list_catalyst_centers_delegates_to_client(ctx):
+    result = dispatch("list-catalyst-centers", {}, sudo_user="alice", ctx=ctx)
+    assert result == {"catalyst_centers": [{"name": "dc-east"}]}
+
+
+def test_list_templates_requires_catalyst_center(ctx):
+    with pytest.raises(HelperError, match="'catalyst_center' is required"):
+        dispatch("list-templates", {}, sudo_user="alice", ctx=ctx)
+
+
+def test_list_templates_delegates_to_client(ctx):
+    result = dispatch(
+        "list-templates", {"catalyst_center": "dc-east"}, sudo_user="alice", ctx=ctx
+    )
+    assert result == {"templates": [{"id": "vlan-prune-v3"}]}
+
+
+def test_preview_requires_both_fields(ctx):
+    with pytest.raises(HelperError, match="'template_id' is required"):
+        dispatch("preview", {"catalyst_center": "dc-east"}, sudo_user="alice", ctx=ctx)
+
+
+def test_preview_delegates_to_client(ctx):
+    result = dispatch(
+        "preview",
+        {"catalyst_center": "dc-east", "template_id": "vlan-prune-v3"},
+        sudo_user="alice",
+        ctx=ctx,
+    )
+    assert result == {"would_change": ["sw1"]}
+
+
+def test_status_unknown_job_rejected(ctx):
+    with pytest.raises(HelperError, match="no such job"):
+        dispatch(
+            "status",
+            {"job_id": "cj-missing", "deployment_id": "dep-1"},
+            sudo_user="alice",
+            ctx=ctx,
+        )
+
+
+def test_status_delegates_to_client(ctx):
+    armed = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    result = dispatch(
+        "status",
+        {"job_id": armed["job_id"], "deployment_id": "dep-1"},
+        sudo_user="alice",
+        ctx=ctx,
+    )
+    assert result == {"state": "done"}

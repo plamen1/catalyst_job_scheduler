@@ -12,7 +12,7 @@ real-run finding will live in `docs/findings/<component>.md` once
 there's a real executor to find bugs in. This file points at those
 rather than narrating them.
 
-## Current maturity: pre-T1 — M1 of 7 built (2026-10-28, scope revised 2026-12-02, build started 2026-12-03)
+## Current maturity: pre-T1 — M3 of 7 built (2026-10-28, scope revised 2026-12-02, build started 2026-12-03)
 
 This tool was scoped entirely through a design conversation before any
 Ansible role or Catalyst Center API integration was written (doc 11
@@ -146,9 +146,71 @@ merged with tests and this file updated:
       host — carried in M1's own notes as an open question, not
       something this session actually confirmed. Restated correctly
       here and in memory.
-- [ ] **M3 — root-mediated helper**, fixed verb allowlist (ADR-0006
-      item 5), argument validation per verb, sole caller of
-      `systemd-creds decrypt`.
+- [x] **M3 — root-mediated helper** (`helper/`): `dispatch.py` is the
+      fixed verb allowlist (ADR-0006 item 5) and the real logic behind
+      `arm`/`stop`/`fire` (fully working - the three verbs that don't
+      need a live Catalyst Center call) plus argument validation and
+      delegation for `list-catalyst-centers`/`list-templates`/`preview`/
+      `status` (the four that do - wired through `cc_client.py`'s
+      `CatalystCenterClient` interface, which `NotImplementedCatalystCenterClient`
+      backs until M4 provides a real HTTP implementation, so calling
+      any of them today fails loudly naming M4, never silently).
+      `credential.py` is the sole `systemd-creds decrypt` call site
+      (ADR-0006 item 4) - real subprocess I/O, mocked in tests the same
+      way `netauto.dispatch.run()` mocks `ansible-playbook`.
+      `unit_install.py` writes the rendered timer+service unit pair
+      (`scheduling/units.py`'s templates) and wraps the `systemctl
+      daemon-reload`/`enable --now` calls that make them live. `cli.py`
+      is the argv/`$SUDO_USER` boundary - `fire`/`stop` take a bare
+      positional `job_id` (matching the service unit's own
+      `sudo <helper> fire <job_id>`), `arm`/`list-templates`/`preview`
+      take `--request '<json>'`, `list-catalyst-centers` takes nothing.
+
+      `fire`'s own logic is the real ADR-0002/0003 wiring end to end:
+      loads the job, refuses silently (no new audit event - see known
+      gap below) if its own status isn't `active`, calls
+      `resolve_occurrence` (ADR-0002's late-start guard - writes
+      `missed` and refuses if nothing matches within tolerance),
+      `claims.claim_occurrence` (ADR-0003's "claim, then act" - a lost
+      claim returns `already_claimed`, writes nothing new), writes
+      `fired` (carrying both the job's original `requester` and a
+      `fired_by` naming the actual sudo caller - always `gnoc-service`
+      by sudoers design, mirrors `stopped`'s existing
+      `requester`/`stopped_by` split), then `completed` or
+      (`CatalystCenterAuthRejected` →) `credential_invalid`, per
+      ADR-0006 item 8, never retried. `arm` stamps `requester` from
+      `$SUDO_USER`, never the caller's own payload (ADR-0006 item 7) -
+      tested directly.
+
+      **Known gaps, not fixed here**: `stop` does not yet call
+      `unit_install.disable_job_timer` - a stopped job's timer unit
+      stays enabled, so it can still fire once more before this is
+      wired in; `fire`'s own job-status check is today's only backstop
+      against that race. Neither sudoers file (netauto-svc → creation-
+      time verbs; gnoc-service → `fire` only) is written or installed
+      yet - M7's job. The real `systemd-creds`/`systemctl` calls are
+      unverified against a real host, same bucket as M1's open
+      questions. 48 new tests (148 total, up from 100). `black`/`mypy`/
+      `bandit` clean (first subprocess usage in this repo - two `#
+      nosec` lines, justified inline: fixed argument lists, no
+      `shell=True`, args built only from this tool's own validated
+      job ids/unit names).
+
+      **Correction to ADR-0006 while building this**: Decision item 5's
+      verb list said "exactly" five verbs but omitted `fire`/`status`,
+      which item 2 already said the same helper mediates - added a
+      dated correction to the ADR itself rather than treating it as a
+      new decision.
+
+      **A real fork surfaced and resolved before writing this module**:
+      `netauto`'s `dispatch.py` only knew how to shell out to
+      `ansible-playbook` - this tool has no playbook at all. Raised with
+      the tool owner directly; resolved by extending `netauto` itself
+      (its own new `docs/adr/0001-python-helper-domain-kind.md`) with a
+      second `Domain.kind="python_helper"`, rather than faking an
+      Ansible role around this helper or giving this tool a separate
+      CLI outside `netauto`. M6 now has a real `entry_point` contract to
+      wire into once M6 itself is built - not yet done.
 - [ ] **M4 — Catalyst Center client**, behind one module, mocked against
       the documented 3.1.6-era request/response shapes (T1's own
       caveat: unconfirmed against real 3.2.3). Template→device mapping
@@ -157,21 +219,28 @@ merged with tests and this file updated:
 - [ ] **M5 — missed-job sweep + notifier.** Every Webex/syslog message
       includes `requester` (tool-owner-confirmed 2026-12-03 — tracked as
       a test assertion once the notifier exists).
-- [ ] **M6 — `netauto` wiring** as a third domain (`registry.py`/
-      `cli.py`, following `fw`/`aws_prefix`/`netbox`'s existing shape).
+- [ ] **M6 — `netauto` wiring** as a `kind="python_helper"` domain
+      (`netauto`'s own ADR-0001, resolved while building M3 - see that
+      entry above) - a `registry.py` `Domain` entry pointing
+      `entry_point` at `helper/cli.py`, plus the two sudoers files
+      (netauto-svc → creation-time verbs, gnoc-service → `fire` only).
+      Not `fw`/`aws_prefix`/`netbox`'s Ansible shape - this tool has no
+      playbook.
 - [ ] **M7 — deploy material**: `useradd`/sudoers/unit installation/
       credential provisioning scripts. Molecule belongs here, if
       anywhere, once there's an actual role/host target to verify
       against.
 
-**Honest state, not "stable" and not tagged**: M1 is complete and unit
-tested, but unverified against a real systemd host, a real sudo chain,
-or a real Catalyst Center 3.2.3 instance — none of which exist yet for
-this tool (same two-machine split `aws_prefix_update`/`obj_fw_block`
-already use for real-host verification once there's something to run
-there). Still pre-T1 until M6/M7 land and T1's exit criteria
-(reliable convergence against a lab Catalyst Center/switch pair) can
-actually be attempted.
+**Honest state, not "stable" and not tagged**: M1–M3 are complete and
+unit tested, but unverified against a real systemd host, a real sudo
+chain, or a real Catalyst Center 3.2.3 instance — none of which exist
+yet for this tool (same two-machine split `aws_prefix_update`/
+`obj_fw_block` already use for real-host verification once there's
+something to run there). M3's `list-catalyst-centers`/`list-templates`/
+`preview`/`fire`/`status` verbs are real plumbing wired to a
+deliberately-failing client (M4 not built). Still pre-T1 until M6/M7
+land and T1's exit criteria (reliable convergence against a lab
+Catalyst Center/switch pair) can actually be attempted.
 
 ---
 
@@ -293,11 +362,14 @@ The guardrails below substitute for it; none are built yet.
 - [ ] Dry-run/preview before committing a template deployment — the
       preview endpoint is confirmed to exist (see T1's Idempotent-role
       item); not confirmed whether it's actually side-effect-free.
-- [ ] Authentication architecture — **decided 2026-12-02**, not built:
-      one CC-local master credential per Catalyst Center instance,
-      `systemd-creds`-encrypted, decrypted only by the root-mediated
-      helper (ADR-0003's helper, scope extended) for both creation-time
-      CC lookups and fire-time deploys. See
+- [ ] Authentication architecture — **decided 2026-12-02, decrypt
+      plumbing built 2026-12-03 (M3)**: one CC-local master credential
+      per Catalyst Center instance, `systemd-creds`-encrypted, decrypted
+      only by the root-mediated helper (`helper/credential.py`) for both
+      creation-time CC lookups and fire-time deploys. Not yet real: no
+      actual credential file exists, no real Catalyst Center instance to
+      authenticate against, `systemd-creds` support itself unverified.
+      See
       [ADR-0006](adr/0006-authentication-architecture-master-credential-and-helper-mediated-access.md).
       "Templates only" is enforced by the helper's own fixed verb
       allowlist, not Catalyst Center's RBAC — confirmed Catalyst Center
