@@ -93,11 +93,19 @@ discovered mid-build.
    the helper's own fixed verb allowlist, not Catalyst Center's RBAC** — Context
    already established CC cannot enforce that granularity. The helper exposes
    exactly: list-catalyst-centers, list-templates, preview, arm (create a
-   recurring job), stop. Every verb takes validated arguments and returns only
-   the fields the CLI actually needs — never the raw token, never a generic
+   recurring job), stop, fire (the fire-time deploy call), status (the
+   fire-time post-deploy poll). Every verb takes validated arguments and returns
+   only the fields the CLI actually needs — never the raw token, never a generic
    "make an arbitrary CC API call" passthrough. This is enforced in this tool's
    own code, unconditionally, regardless of what the master account's CC-side
    role nominally allows.
+   **Correction, 2026-12-03**: the list above originally read "list-
+   catalyst-centers, list-templates, preview, arm, stop" and called that
+   "exactly" the allowlist, while Decision item 2 (unchanged, see above)
+   already said the same helper mediates "the fire-time deploy/status
+   calls" too. `fire`/`status` were missing from the list itself — an
+   oversight caught before M3 (the helper) was ever built, not a changed
+   decision. Fixed by adding them above; nothing else in this ADR changes.
 6. **The master account's own CC-side role is still scoped as narrowly as
    Catalyst Center allows, as defense in depth, not as the primary
    control** — Device Provision: Write (the only path to Template capability),
