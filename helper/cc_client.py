@@ -5,11 +5,26 @@ failing implementation) means M3's dispatch logic - argument
 validation, the claim/audit/credential-rejection wiring around `fire` -
 is fully testable now with a fake client, while every CC-dependent verb
 still fails loudly, not silently, until M4 provides a real one.
+
+`list_catalyst_centers` is deliberately NOT part of this interface
+(docs/adr/0007) - it's a pure local read of `cc_registry.py`'s own
+registry, never a live Catalyst Center call, so `dispatch.py` answers
+it directly from `HelperContext.registry` without going through a
+client at all (real today, not blocked on M4).
+
+Every method here takes an already-`cc_registry.resolve_instance()`-d
+`CatalystCenterInstance`, never a bare `catalyst_center` string -
+`dispatch.py` is the one place that resolves (and can reject) an
+unknown instance key; a real M4 implementation never needs to load the
+registry itself, just use the `base_url`/`username`/`ca_bundle`/
+`credential_file` already on the instance it's given.
 """
 
 from __future__ import annotations
 
 from typing import Any, Dict, List, Protocol
+
+from helper.cc_registry import CatalystCenterInstance
 
 
 class CatalystCenterError(Exception):
@@ -29,19 +44,26 @@ class CatalystCenterAuthRejected(CatalystCenterError):
 class CatalystCenterClient(Protocol):
     """Every live Catalyst Center call this tool ever makes, and no
     others - docs/adr/0006 Decision item 5's fixed verb allowlist,
-    mirrored here as a fixed method set. No generic "make an arbitrary
-    CC API call" passthrough exists anywhere in this interface.
+    mirrored here (minus `list-catalyst-centers`, see module docstring)
+    as a fixed method set. No generic "make an arbitrary CC API call"
+    passthrough exists anywhere in this interface.
     """
 
-    def list_catalyst_centers(self) -> List[Dict[str, Any]]: ...
+    def list_templates(
+        self, instance: CatalystCenterInstance
+    ) -> List[Dict[str, Any]]: ...
 
-    def list_templates(self, catalyst_center: str) -> List[Dict[str, Any]]: ...
+    def preview(
+        self, instance: CatalystCenterInstance, template_id: str
+    ) -> Dict[str, Any]: ...
 
-    def preview(self, catalyst_center: str, template_id: str) -> Dict[str, Any]: ...
+    def deploy(
+        self, instance: CatalystCenterInstance, template_id: str
+    ) -> Dict[str, Any]: ...
 
-    def deploy(self, catalyst_center: str, template_id: str) -> Dict[str, Any]: ...
-
-    def status(self, catalyst_center: str, deployment_id: str) -> Dict[str, Any]: ...
+    def status(
+        self, instance: CatalystCenterInstance, deployment_id: str
+    ) -> Dict[str, Any]: ...
 
 
 class NotImplementedCatalystCenterClient:
@@ -58,22 +80,24 @@ class NotImplementedCatalystCenterClient:
             "see catalyst_job_scheduler/docs/ROADMAP.md"
         )
 
-    def list_catalyst_centers(self) -> List[Dict[str, Any]]:
-        self._not_built("list-catalyst-centers")
-        return []  # pragma: no cover - unreachable, satisfies the return type
-
-    def list_templates(self, catalyst_center: str) -> List[Dict[str, Any]]:
+    def list_templates(self, instance: CatalystCenterInstance) -> List[Dict[str, Any]]:
         self._not_built("list-templates")
         return []  # pragma: no cover
 
-    def preview(self, catalyst_center: str, template_id: str) -> Dict[str, Any]:
+    def preview(
+        self, instance: CatalystCenterInstance, template_id: str
+    ) -> Dict[str, Any]:
         self._not_built("preview")
         return {}  # pragma: no cover
 
-    def deploy(self, catalyst_center: str, template_id: str) -> Dict[str, Any]:
+    def deploy(
+        self, instance: CatalystCenterInstance, template_id: str
+    ) -> Dict[str, Any]:
         self._not_built("fire")
         return {}  # pragma: no cover
 
-    def status(self, catalyst_center: str, deployment_id: str) -> Dict[str, Any]:
+    def status(
+        self, instance: CatalystCenterInstance, deployment_id: str
+    ) -> Dict[str, Any]:
         self._not_built("status")
         return {}  # pragma: no cover

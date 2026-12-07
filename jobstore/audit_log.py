@@ -15,7 +15,11 @@ separate `stopped_by`), `rejected` (this module's own addition, for
 M4's switch-count-cap/deny-list guardrail rejections - `guard` names
 which one, matching house convention: doc 13's `--msgid` is always the
 record's own `action`), `credential_invalid` (ADR-0006, a rejected
-fire-time auth call).
+fire-time auth call), `configuration_error` (ADR-0007, `fire` found no
+registry entry for the job's own `catalyst_center` - the instance was
+removed/renamed between `arm` and `fire`; same fail-loud, never-retried
+discipline as `credential_invalid`, just a config-drift cause instead of
+a credential-rotation one).
 """
 
 from __future__ import annotations
@@ -34,6 +38,7 @@ ACTION_EXPIRED = "expired"
 ACTION_STOPPED = "stopped"
 ACTION_REJECTED = "rejected"
 ACTION_CREDENTIAL_INVALID = "credential_invalid"
+ACTION_CONFIGURATION_ERROR = "configuration_error"
 
 
 def _utc_now_iso() -> str:

@@ -88,16 +88,30 @@ status (stubbed, M4 not built).
   Center instance** — not AD-backed, not a per-operator credential.
   Decided 2026-12-02, see
   [docs/adr/0006-authentication-architecture-master-credential-and-helper-mediated-access.md](docs/adr/0006-authentication-architecture-master-credential-and-helper-mediated-access.md)
-  for the full reasoning. Stored as a `systemd-creds`-encrypted,
-  host-bound file at `/etc/credstore.encrypted/catalyst_job_master_credential`
+  for the full reasoning. The PASSWORD is stored as a `systemd-creds`-
+  encrypted, host-bound file, one per instance, named
+  `/etc/credstore.encrypted/catalyst_job_master_credential__<instance-key>`
   (never inside this checkout, never the existing shared `vault-readers`
-  vault-password) — provisioned with `scripts/provision-credential.sh`,
-  decrypted only by the root-mediated helper (`helper/credential.py`),
-  which is the sole code path that ever touches the decrypted secret.
+  vault-password) — provisioned with
+  `scripts/provision-credential.sh <instance-key>`, decrypted only by
+  the root-mediated helper (`helper/credential.py`), which is the sole
+  code path that ever touches the decrypted secret. The USERNAME,
+  base URL, and CA bundle path for the same instance are **not**
+  secret, and live separately in the git-tracked
+  `config/catalyst_centers.json` registry
+  (`helper/cc_registry.py`, 2026-12-07,
+  [docs/adr/0007-catalyst-center-instance-registry-and-per-instance-credentials.md](docs/adr/0007-catalyst-center-instance-registry-and-per-instance-credentials.md)) —
+  ships as `{}` until real instances are known (see
+  `config/catalyst_centers.example.json` for the shape). `JobRequest`
+  only ever carries the instance *key*; the helper resolves it against
+  this registry and rejects an unknown one, so a request can never
+  redirect the master credential at a URL/username of its own choosing.
   Operators are never prompted for a Catalyst Center password. **The
   real Catalyst Center client this credential authenticates against is
-  not built yet (M4)** — every CC-dependent verb fails loudly naming M4
-  until it is.
+  not built yet (M4)** — it will mint a fresh bearer token on every
+  single helper invocation (Basic Auth, the registry's `username` +
+  the decrypted password) and hold it in memory only, never cached to
+  disk. Every CC-dependent verb fails loudly naming M4 until it exists.
 - Two-machine split, same shape as every sibling tool, different
   reason: `pytest`/schema work happens on the Windows dev machine (no
   `sudo`, no `systemd`, no real Catalyst Center there at all); real
@@ -139,10 +153,15 @@ check backstops but doesn't close. An immediate "run now" and a
 one-shot future `schedule` are a deferred future feature — see
 [ADR-0005](docs/adr/0005-recurring-only-v1-defer-one-shot-and-run-now.md).
 
-**`list-catalyst-centers`/`list-templates`/`preview`/`status` all fail
-today**, loudly, naming M4 — the real Catalyst Center HTTP client isn't
-built yet (`helper/cc_client.py`'s `NotImplementedCatalystCenterClient`).
-`arm`/`stop` are fully real.
+**`list-catalyst-centers` is real today** — it's a local read of
+`config/catalyst_centers.json` (ADR-0007), not a live Catalyst Center
+call, so it works once that registry has real entries (empty today —
+returns `[]`). **`list-templates`/`preview`/`status` still fail**,
+loudly, naming M4 — the real Catalyst Center HTTP client isn't built
+yet (`helper/cc_client.py`'s `NotImplementedCatalystCenterClient`).
+`arm`/`stop` are fully real, and `arm` already rejects an unknown
+`catalyst_center` against the registry at creation time, not only when
+the job finally fires.
 
 ### Service / deploy (M7 — not yet run on any real host)
 
@@ -150,7 +169,10 @@ One-time, on the automation VM, as root, in this order:
 
 ```bash
 ./scripts/provision-accounts.sh      # creates gnoc-service; confirms netauto-svc exists
-./scripts/provision-credential.sh    # prompts for the CC master credential, systemd-creds-encrypts it
+# Edit config/catalyst_centers.json first - one entry per real Catalyst
+# Center instance (base_url/username/ca_bundle/credential_file), see
+# config/catalyst_centers.example.json for the shape (ADR-0007).
+./scripts/provision-credential.sh <instance-key>   # prompts for that instance's password only, systemd-creds-encrypts it - run once per instance-key in the registry above
 visudo -cf deploy/sudoers.d/netauto-svc    # ALWAYS validate before installing
 visudo -cf deploy/sudoers.d/gnoc-service
 install -m 0440 -o root -g root deploy/sudoers.d/netauto-svc   /etc/sudoers.d/catalyst-job-netauto-svc
@@ -235,9 +257,10 @@ why.
 ## Audit log
 
 **Built (M2/M3)**, real for `armed`/`stopped`/`fired`/`missed`/
-`completed`/`credential_invalid` — see
+`completed`/`credential_invalid`/`configuration_error` — see
 [docs/adr/0002-no-catchup-firing-on-missed-window.md](docs/adr/0002-no-catchup-firing-on-missed-window.md)
-and its ADR-0004/0005/0006 amendments for the full event vocabulary.
+and its ADR-0004/0005/0006/0007 amendments for the full event
+vocabulary.
 Written to `var/audit_log.jsonl` (`jobstore/audit_log.py`, doc 13's
 fixed schema — not `output_files/`, this tool has no Ansible role or
 `output_files/` convention). `armed` is written once at job creation;
@@ -266,10 +289,13 @@ scheduling/        Recurrence -> OnCalendar= rendering, occurrence math,
                     job-id generation, the two fixed unit-file templates
 jobstore/          audit_log.py, claims.py (the atomic (job_id,
                     occurrence_time) mutex), store.py
-helper/            The root-mediated helper (docs/adr/0003/0006) -
+helper/            The root-mediated helper (docs/adr/0003/0006/0007) -
                     dispatch.py (fixed verb allowlist), credential.py
-                    (sole systemd-creds decrypt site), unit_install.py,
+                    (sole systemd-creds decrypt site), cc_registry.py
+                    (the non-secret instance registry), unit_install.py,
                     cc_client.py (M4 not built - stubbed), cli.py
+config/            catalyst_centers.json (real, non-secret per-instance
+                    registry - ships as {}), catalyst_centers.example.json
 netauto_bridge/    The unprivileged netauto <-> helper reshaping layer
                     (M6) - translate.py (pure), cli.py (the real sudo
                     call into helper/)
@@ -297,6 +323,7 @@ docs/
 - [docs/adr/0004-recurring-jobs-and-template-owned-switches.md](docs/adr/0004-recurring-jobs-and-template-owned-switches.md)
 - [docs/adr/0005-recurring-only-v1-defer-one-shot-and-run-now.md](docs/adr/0005-recurring-only-v1-defer-one-shot-and-run-now.md)
 - [docs/adr/0006-authentication-architecture-master-credential-and-helper-mediated-access.md](docs/adr/0006-authentication-architecture-master-credential-and-helper-mediated-access.md)
+- [docs/adr/0007-catalyst-center-instance-registry-and-per-instance-credentials.md](docs/adr/0007-catalyst-center-instance-registry-and-per-instance-credentials.md)
 - [docs/ROADMAP.md](docs/ROADMAP.md) — maturity tracked against
   [doc 10](https://github.com/plamen1/automation-design/blob/main/docs/10-implementation-roadmap.md)'s
   T1–T5 checkboxes.

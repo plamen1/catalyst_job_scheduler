@@ -1,0 +1,9 @@
+{
+  "_comment": "Template only - JSON has no real comment syntax, so this key documents the shape instead. Delete it in the real config/catalyst_centers.json; it is not read by helper/cc_registry.py (which requires base_url/username/ca_bundle/credential_file on every entry it DOES read, and would reject this key too if it were kept in the real file).",
+  "example-region": {
+    "base_url": "https://catalyst-center.example.com",
+    "username": "svc-catalyst-job",
+    "ca_bundle": "/etc/catalyst_job/example-region-ca.pem",
+    "credential_file": "/etc/credstore.encrypted/catalyst_job_master_credential__example-region"
+  }
+}

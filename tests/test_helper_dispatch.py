@@ -3,35 +3,40 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from helper.cc_client import CatalystCenterAuthRejected
+from helper.cc_registry import CatalystCenterInstance
 from helper.dispatch import ALLOWED_VERBS, HelperContext, HelperError, dispatch
 from jobstore import audit_log
 from scheduling.calendar import occurrence_key
+
+FAKE_INSTANCE = CatalystCenterInstance(
+    key="dc-east",
+    base_url="https://cc-east.example.com",
+    username="svc-catalyst-job",
+    ca_bundle="/etc/catalyst_job/dc-east-ca.pem",
+    credential_file="/etc/credstore.encrypted/catalyst_job_master_credential__dc-east",
+)
 
 
 class FakeCCClient:
     def __init__(self):
         self.deploy_result = {"devices": [{"device": "sw1", "status": "success"}]}
         self.deploy_raises = None
-        self.catalyst_centers = [{"name": "dc-east"}]
         self.templates = [{"id": "vlan-prune-v3"}]
         self.preview_result = {"would_change": ["sw1"]}
         self.status_result = {"state": "done"}
 
-    def list_catalyst_centers(self):
-        return self.catalyst_centers
-
-    def list_templates(self, catalyst_center):
+    def list_templates(self, instance):
         return self.templates
 
-    def preview(self, catalyst_center, template_id):
+    def preview(self, instance, template_id):
         return self.preview_result
 
-    def deploy(self, catalyst_center, template_id):
+    def deploy(self, instance, template_id):
         if self.deploy_raises is not None:
             raise self.deploy_raises
         return self.deploy_result
 
-    def status(self, catalyst_center, deployment_id):
+    def status(self, instance, deployment_id):
         return self.status_result
 
 
@@ -44,6 +49,7 @@ def ctx(tmp_path):
         units_dir=tmp_path / "units",
         helper_path="/opt/x/bin/catalyst-job-helper",
         cc_client=FakeCCClient(),
+        registry={"dc-east": FAKE_INSTANCE},
     )
 
 
@@ -127,6 +133,15 @@ def test_arm_rejects_start_date_too_close(ctx):
     )
     with pytest.raises(HelperError, match="invalid job request"):
         dispatch("arm", payload, sudo_user="alice", ctx=ctx)
+
+
+def test_arm_rejects_unknown_catalyst_center(ctx):
+    # docs/adr/0007 - rejected at arm time, not only discovered at fire
+    # time; no job/units/audit event created.
+    payload = _arm_payload(catalyst_center="dc-nonexistent")
+    with pytest.raises(HelperError, match="unknown catalyst_center"):
+        dispatch("arm", payload, sudo_user="alice", ctx=ctx)
+    assert not ctx.jobs_dir.is_dir() or list(ctx.jobs_dir.glob("*")) == []
 
 
 # --- stop ----------------------------------------------------------------
@@ -280,17 +295,58 @@ def test_fire_credential_rejected_writes_credential_invalid_not_completed(ctx):
     assert actions == ["armed", "fired", "credential_invalid"]
 
 
+def test_fire_configuration_error_if_catalyst_center_removed_after_arm(ctx):
+    # docs/adr/0007 - the instance existed at arm time but is gone by
+    # fire time (removed/renamed in the registry); distinct from
+    # credential_invalid, and must not escape as a raw HelperError (the
+    # "fired" event was already written - there must be a closing one).
+    armed = dispatch(
+        "arm",
+        _arm_payload(
+            recurrence={"frequency": "daily", "time": "02:00", "timezone": "UTC"}
+        ),
+        sudo_user="alice",
+        ctx=ctx,
+    )
+    job_id = armed["job_id"]
+    ctx.registry = {}
+    now = datetime(2027, 1, 1, 2, 0, tzinfo=timezone.utc)
+
+    result = dispatch(
+        "fire", {"job_id": job_id}, sudo_user="gnoc-service", ctx=ctx, now=now
+    )
+
+    assert result["status"] == "configuration_error"
+    actions = [
+        e["action"] for e in audit_log.events_for_job(ctx.audit_log_path, job_id)
+    ]
+    assert actions == ["armed", "fired", "configuration_error"]
+
+
 # --- list-catalyst-centers / list-templates / preview / status -------------
 
 
-def test_list_catalyst_centers_delegates_to_client(ctx):
+def test_list_catalyst_centers_reads_registry(ctx):
+    # docs/adr/0007 - a pure local registry read now, never cc_client.
     result = dispatch("list-catalyst-centers", {}, sudo_user="alice", ctx=ctx)
-    assert result == {"catalyst_centers": [{"name": "dc-east"}]}
+    assert result == {
+        "catalyst_centers": [{"key": "dc-east", "base_url": FAKE_INSTANCE.base_url}]
+    }
 
 
 def test_list_templates_requires_catalyst_center(ctx):
     with pytest.raises(HelperError, match="'catalyst_center' is required"):
         dispatch("list-templates", {}, sudo_user="alice", ctx=ctx)
+
+
+def test_list_templates_rejects_unknown_catalyst_center(ctx):
+    with pytest.raises(HelperError, match="unknown catalyst_center"):
+        dispatch(
+            "list-templates",
+            {"catalyst_center": "dc-nonexistent"},
+            sudo_user="alice",
+            ctx=ctx,
+        )
 
 
 def test_list_templates_delegates_to_client(ctx):
@@ -303,6 +359,16 @@ def test_list_templates_delegates_to_client(ctx):
 def test_preview_requires_both_fields(ctx):
     with pytest.raises(HelperError, match="'template_id' is required"):
         dispatch("preview", {"catalyst_center": "dc-east"}, sudo_user="alice", ctx=ctx)
+
+
+def test_preview_rejects_unknown_catalyst_center(ctx):
+    with pytest.raises(HelperError, match="unknown catalyst_center"):
+        dispatch(
+            "preview",
+            {"catalyst_center": "dc-nonexistent", "template_id": "vlan-prune-v3"},
+            sudo_user="alice",
+            ctx=ctx,
+        )
 
 
 def test_preview_delegates_to_client(ctx):
@@ -334,3 +400,15 @@ def test_status_delegates_to_client(ctx):
         ctx=ctx,
     )
     assert result == {"state": "done"}
+
+
+def test_status_rejects_if_catalyst_center_removed_after_arm(ctx):
+    armed = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    ctx.registry = {}
+    with pytest.raises(HelperError, match="unknown catalyst_center"):
+        dispatch(
+            "status",
+            {"job_id": armed["job_id"], "deployment_id": "dep-1"},
+            sudo_user="alice",
+            ctx=ctx,
+        )
