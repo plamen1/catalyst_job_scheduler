@@ -1,0 +1,11 @@
+ #(START)Question about the gnoc-service account#
+ provision-accounts.sh
+ "Deliberately NOT added to netauto-operators or netauto-admins - see
+docs/adr/0003: its only purpose is tagging "this ran as a GNOC job"
+in the audit trail, with a sudoers grant scoped to exactly the fire
+verb (deploy/sudoers.d/gnoc-service). Group membership here would
+grant capabilities this account has no business holding."
+
+Technically the users that wil run as gnoc-service are the same ones that would be part of netauto-operators that could run aws_prefix project.
+Do we still keep the separation between them ?
+ #(END)Question about the gnoc-service account#
