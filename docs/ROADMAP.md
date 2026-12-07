@@ -216,6 +216,36 @@ merged with tests and this file updated:
       caveat: unconfirmed against real 3.2.3). Template→device mapping
       config, `MAX_SWITCHES_PER_JOB`/deny-list enforced at dispatch,
       `credential_invalid` on a rejected auth call, no retry.
+
+      **2026-12-07, ahead of M4 itself**: the tool owner asked directly
+      how the master credential's *username* gets supplied, and how the
+      timed API key is actually generated - both genuinely unanswered
+      by ADR-0006, not just unbuilt. Checking the code surfaced a second
+      gap underneath: ADR-0006 Decision item 1 already said "one
+      credential *per instance*", but only one global credential file
+      was ever supported. Resolved with
+      [ADR-0007](adr/0007-catalyst-center-instance-registry-and-per-instance-credentials.md):
+      a new non-secret, git-tracked `config/catalyst_centers.json`
+      registry (`helper/cc_registry.py`) holds each instance's
+      `base_url`/`username`/`ca_bundle`/`credential_file`; the password
+      alone stays in a `systemd-creds`-encrypted file, now genuinely
+      one per instance (`scripts/provision-credential.sh` takes an
+      `<instance-key>` argument). `JobRequest.catalyst_center` is
+      unchanged (still a bare opaque string) but now resolves against
+      this registry at dispatch time - `arm` rejects an unknown
+      instance at creation time, `fire` writes a new
+      `configuration_error` audit event if the instance it was armed
+      against is gone by fire time. `cc_client.CatalystCenterClient`'s
+      Protocol methods now take an already-resolved
+      `CatalystCenterInstance`, never a bare string.
+      **`list-catalyst-centers` is real as of this change** - it was
+      never a live Catalyst Center call to begin with, just a local
+      config read, so it no longer waits on M4 at all. M4 itself is
+      narrowed, not shrunk: the real HTTP client still needs building,
+      but now has a concrete shape to build against (resolve instance →
+      decrypt that instance's password → mint a bearer token → call →
+      let the token go out of scope, never cached). 16 new/changed
+      tests (185 total, up from 169). `black`/`mypy`/`bandit` clean.
 - [ ] **M5 — missed-job sweep + notifier.** Every Webex/syslog message
       includes `requester` (tool-owner-confirmed 2026-12-03 — tracked as
       a test assertion once the notifier exists).
@@ -568,10 +598,11 @@ this stage — left as a stub per doc 10 §10.4.
       (mandatory) — not started.
 - [ ] `docs/demo-scenarios.md` — not started.
 - [x] ADR for every foundational/guardrail decision — see `docs/adr/`
-      (six as of 2026-12-02: no approval gate, no catch-up firing,
+      (seven as of 2026-12-07: no approval gate, no catch-up firing,
       initial job/account/HA scoping, recurring jobs + template-owned
-      switches, recurring-only v1, authentication architecture) — all
-      written before any code that depends on them.
+      switches, recurring-only v1, authentication architecture,
+      Catalyst Center instance registry) — all written before any code
+      that depends on them.
 
 ## Version-control tasks
 
@@ -615,7 +646,18 @@ of 2026-12-02:
 - How many real Catalyst Center instances/regions exist, and whether
   "one CC-local master account per instance" alone already gives the
   region-scoping the tool owner wanted (ADR-0006) — confirm when the
-  first real instance is provisioned.
+  first real instance is provisioned. **Narrowed 2026-12-07** (ADR-0007):
+  there is now a concrete place to put the answer -
+  `config/catalyst_centers.json`, one entry per instance - just no real
+  entries yet.
+- Whether `systemd-creds`'s `--name=` binding adds anything beyond the
+  swap protection one-file-per-instance naming already gives informally
+  (ADR-0007, narrowing ADR-0006's own open item) — check `man
+  systemd-creds` on the real host.
+- How/when the CA bundle each registry entry's `ca_bundle` points at
+  actually gets provisioned onto the host, and whether M4's real client
+  should refuse to start if it's missing rather than let the HTTPS call
+  fail later (ADR-0007) — no script or decision for either yet.
 - The missed-job sweep's own cadence/grace-period length, and how it
   enumerates "expected occurrences" from a recurrence rule in code —
   needs a real executor's typical deploy+poll duration first, not a

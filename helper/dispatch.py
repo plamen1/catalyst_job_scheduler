@@ -4,6 +4,11 @@ actually worth unit-testing, kept independent of argv parsing (cli.py)
 and real subprocess/credential I/O (credential.py, unit_install.py's
 systemctl half) so it can be exercised here with tmp_path directories
 and a fake Catalyst Center client.
+
+Every verb that touches a `catalyst_center` resolves it against
+`cc_registry.py`'s own registry (docs/adr/0007) before it reaches the
+(stubbed, until M4) `cc_client` - `arm` at creation time, the rest
+right before use.
 """
 
 from __future__ import annotations
@@ -18,7 +23,9 @@ from schema.models import JobRequest
 from scheduling import calendar as sched_calendar
 from scheduling import units as sched_units
 
+from helper import cc_registry
 from helper.cc_client import CatalystCenterAuthRejected, CatalystCenterClient
+from helper.cc_registry import CatalystCenterInstance
 
 ALLOWED_VERBS = (
     "list-catalyst-centers",
@@ -60,6 +67,10 @@ class HelperContext:
     units_dir: Path
     helper_path: str
     cc_client: CatalystCenterClient
+    # docs/adr/0007 - the non-secret Catalyst Center instance registry,
+    # loaded once per invocation (cli.py's build_context). Empty for
+    # verbs that never touch a catalyst_center at all ("stop").
+    registry: Dict[str, CatalystCenterInstance]
 
 
 def dispatch(
@@ -90,6 +101,23 @@ def _require_str(args: Dict[str, Any], key: str) -> str:
     return value
 
 
+def _resolve_instance(
+    ctx: HelperContext, catalyst_center: str
+) -> CatalystCenterInstance:
+    """Shared registry lookup for every call site where failing loudly
+    and aborting outright (no partial audit write yet) is the right
+    response - `arm`/`list-templates`/`preview`/`status`. `fire` does
+    NOT use this: by the time it needs the instance, `fired` has already
+    been written, so it catches `cc_registry.RegistryError` itself and
+    records `configuration_error` instead of letting this escape as a
+    bare `HelperError` with no closing event (docs/adr/0007).
+    """
+    try:
+        return cc_registry.resolve_instance(ctx.registry, catalyst_center)
+    except cc_registry.RegistryError as exc:
+        raise HelperError(str(exc)) from exc
+
+
 def _handle_arm(
     args: Dict[str, Any], *, sudo_user: str, ctx: HelperContext, now: Optional[datetime]
 ) -> Dict[str, Any]:
@@ -103,6 +131,11 @@ def _handle_arm(
         Exception
     ) as exc:  # pydantic ValidationError, or check_arm_constraints' ValueError
         raise HelperError(f"invalid job request: {exc}") from exc
+
+    # docs/adr/0007 - reject an unknown catalyst_center at arm time, not
+    # only when the job finally fires. No side effect yet (no job
+    # created, no audit event) if this rejects.
+    _resolve_instance(ctx, request.catalyst_center)
 
     job_id = sched_units.generate_job_id()
     try:
@@ -188,7 +221,25 @@ def _handle_fire(
     )
 
     try:
-        result = ctx.cc_client.deploy(request.catalyst_center, request.template_id)
+        instance = cc_registry.resolve_instance(ctx.registry, request.catalyst_center)
+    except cc_registry.RegistryError as exc:
+        # docs/adr/0007 - the instance this job was armed against is
+        # gone from the registry by the time it fired (removed/renamed).
+        # A distinct outcome from credential_invalid: this is a config-
+        # drift mistake, not a rejected auth call - same fail-loud,
+        # never-retried discipline either way.
+        audit_log.append_event(
+            ctx.audit_log_path,
+            action=audit_log.ACTION_CONFIGURATION_ERROR,
+            job_id=job_id,
+            requester=request.requester,
+            occurrence_time=occurrence_key,
+            detail=str(exc),
+        )
+        return {"job_id": job_id, "status": "configuration_error"}
+
+    try:
+        result = ctx.cc_client.deploy(instance, request.template_id)
     except CatalystCenterAuthRejected as exc:
         # ADR-0006 item 8: fail loud, no retry.
         audit_log.append_event(
@@ -215,14 +266,24 @@ def _handle_fire(
 def _handle_list_catalyst_centers(
     args: Dict[str, Any], *, sudo_user: str, ctx: HelperContext, now: Optional[datetime]
 ) -> Dict[str, Any]:
-    return {"catalyst_centers": ctx.cc_client.list_catalyst_centers()}
+    # docs/adr/0007 - a pure local registry read, never a live Catalyst
+    # Center call, so this is real today rather than blocked on M4.
+    # base_url only - username/ca_bundle/credential_file stay internal,
+    # never echoed back through the CLI.
+    return {
+        "catalyst_centers": [
+            {"key": key, "base_url": instance.base_url}
+            for key, instance in sorted(ctx.registry.items())
+        ]
+    }
 
 
 def _handle_list_templates(
     args: Dict[str, Any], *, sudo_user: str, ctx: HelperContext, now: Optional[datetime]
 ) -> Dict[str, Any]:
     catalyst_center = _require_str(args, "catalyst_center")
-    return {"templates": ctx.cc_client.list_templates(catalyst_center)}
+    instance = _resolve_instance(ctx, catalyst_center)
+    return {"templates": ctx.cc_client.list_templates(instance)}
 
 
 def _handle_preview(
@@ -230,7 +291,8 @@ def _handle_preview(
 ) -> Dict[str, Any]:
     catalyst_center = _require_str(args, "catalyst_center")
     template_id = _require_str(args, "template_id")
-    return ctx.cc_client.preview(catalyst_center, template_id)
+    instance = _resolve_instance(ctx, catalyst_center)
+    return ctx.cc_client.preview(instance, template_id)
 
 
 def _handle_status(
@@ -241,7 +303,8 @@ def _handle_status(
     request = store.load_job(ctx.jobs_dir, job_id)
     if request is None:
         raise HelperError(f"no such job: {job_id!r}")
-    return ctx.cc_client.status(request.catalyst_center, deployment_id)
+    instance = _resolve_instance(ctx, request.catalyst_center)
+    return ctx.cc_client.status(instance, deployment_id)
 
 
 _HANDLERS = {

@@ -223,10 +223,13 @@ class JobRequest(BaseModel):
     from lists netauto itself resolves (the configured Catalyst Center
     inventory, and that CC's own template catalog) - this schema only
     validates that something was actually chosen, not that it's a real
-    id; a real id gets confirmed live against the CC's own API at
-    dispatch time, the same "selected from a list, re-validated against
-    the live system before acting" shape aws_prefix_update already uses
-    for its target-confirmation preview.
+    id. `catalyst_center` is confirmed at dispatch time against
+    `helper/cc_registry.py`'s own local instance registry (ADR-0007) -
+    a real id, but for an instance this tool doesn't know about, is
+    rejected there, not here. `template_id` still needs live
+    confirmation against the CC's own API (M4) - the same "selected from
+    a list, re-validated against the live system before acting" shape
+    aws_prefix_update already uses for its target-confirmation preview.
 
     There is no `switches` field - the template itself already has a
     fixed set of target switches in Catalyst Center (ADR-0004). This

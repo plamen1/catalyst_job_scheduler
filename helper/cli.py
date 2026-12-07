@@ -1,10 +1,12 @@
 """The argv/environment boundary for the root-mediated helper - the
 actual program sudoers authorizes. Parses argv into (verb, args),
 reads $SUDO_USER (set by sudo itself before this process ever runs -
-docs/adr/0006 item 7), decrypts the master credential when the verb
-actually needs one, and turns a HelperError into a clean nonzero exit
-instead of a stack trace - this runs as root; it must never print more
-than the verb itself decided to return.
+docs/adr/0006 item 7), loads the Catalyst Center instance registry when
+the verb actually needs one (docs/adr/0007 - the actual master-
+credential decrypt happens later, inside the real M4 client, once it
+knows WHICH instance's file to open), and turns a HelperError into a
+clean nonzero exit instead of a stack trace - this runs as root; it
+must never print more than the verb itself decided to return.
 
 Two call shapes, matching how the two sudoers lines actually invoke
 this (see docs/ROADMAP.md's M3 entry):
@@ -30,7 +32,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
-from helper import credential
+from helper import cc_registry, credential
 from helper.cc_client import NotImplementedCatalystCenterClient
 from helper.dispatch import HelperContext, HelperError, dispatch
 
@@ -75,29 +77,28 @@ def parse_argv(argv: List[str]) -> Tuple[str, Dict[str, Any]]:
     return verb, payload
 
 
-# Verbs that need a live Catalyst Center client at all - "stop" is pure
-# audit-log/bookkeeping and never touches the credential or Catalyst
-# Center, so a stop call should not fail just because the credential
-# file is missing or systemd-creds isn't supported on this host.
-_NEEDS_CC_CLIENT = (
+# Verbs that touch a catalyst_center at all - "stop" is pure audit-log/
+# bookkeeping and never needs the registry; building its context should
+# not fail just because the registry file is missing or malformed.
+_NEEDS_REGISTRY = (
     "list-catalyst-centers",
     "list-templates",
     "preview",
+    "arm",
     "fire",
     "status",
 )
 
 
-def build_context(
-    verb: str, *, repo_root: Path, credential_path: Path
-) -> HelperContext:
-    # NotImplementedCatalystCenterClient until M4 exists - every verb in
-    # _NEEDS_CC_CLIENT still decrypts the credential for real (so that
-    # path is exercised end to end) even though nothing downstream can
-    # use the secret yet; the decrypted value is discarded immediately,
-    # never logged.
-    if verb in _NEEDS_CC_CLIENT:
-        credential.decrypt_master_credential(credential_path)
+def build_context(verb: str, *, repo_root: Path, registry_path: Path) -> HelperContext:
+    # docs/adr/0007 - loaded once per invocation; empty for "stop".
+    # NotImplementedCatalystCenterClient until M4 exists - every other
+    # verb's registry lookup (dispatch.py's own _resolve_instance) still
+    # runs for real against this, even though nothing downstream can
+    # make a live call with the resolved instance yet.
+    registry = (
+        cc_registry.load_registry(registry_path) if verb in _NEEDS_REGISTRY else {}
+    )
     cc_client = NotImplementedCatalystCenterClient()
 
     return HelperContext(
@@ -107,6 +108,7 @@ def build_context(
         units_dir=Path("/etc/systemd/system"),
         helper_path=str(repo_root / "bin" / "catalyst-job-helper"),
         cc_client=cc_client,
+        registry=registry,
     )
 
 
@@ -121,17 +123,24 @@ def main(argv: List[str]) -> int:
     repo_root = Path(
         os.environ.get("CATALYST_JOB_REPO", "/opt/automation/catalyst_job_scheduler")
     )
-    credential_path = Path(
+    # docs/adr/0007 - non-secret, git-tracked (default: the checkout's
+    # own config/catalyst_centers.json, not under /etc like the
+    # credential files it points at - see that ADR's Alternatives for
+    # why this one doesn't need the extra provisioning step).
+    registry_path = Path(
         os.environ.get(
-            "CATALYST_JOB_CREDENTIAL",
-            "/etc/credstore.encrypted/catalyst_job_master_credential",
+            "CATALYST_JOB_REGISTRY", str(repo_root / "config" / "catalyst_centers.json")
         )
     )
 
     try:
-        ctx = build_context(verb, repo_root=repo_root, credential_path=credential_path)
+        ctx = build_context(verb, repo_root=repo_root, registry_path=registry_path)
         result = dispatch(verb, args, sudo_user=sudo_user, ctx=ctx)
-    except (HelperError, credential.CredentialDecryptError) as exc:
+    except (
+        HelperError,
+        credential.CredentialDecryptError,
+        cc_registry.RegistryError,
+    ) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 

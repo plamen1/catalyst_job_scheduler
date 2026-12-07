@@ -1,6 +1,8 @@
+import json
+
 import pytest
 
-from helper.cli import UsageError, parse_argv
+from helper.cli import UsageError, build_context, main, parse_argv
 
 
 def test_fire_parses_job_id_positionally():
@@ -65,3 +67,38 @@ def test_arm_requires_dash_dash_request_flag():
 def test_empty_argv_rejected():
     with pytest.raises(UsageError, match="usage:"):
         parse_argv([])
+
+
+# --- build_context / registry wiring (docs/adr/0007) ------------------------
+
+
+_VALID_ENTRY = {
+    "base_url": "https://cc-east.example.com",
+    "username": "svc-catalyst-job",
+    "ca_bundle": "/etc/catalyst_job/dc-east-ca.pem",
+    "credential_file": "/etc/credstore.encrypted/catalyst_job_master_credential__dc-east",
+}
+
+
+def test_build_context_loads_registry_for_list_catalyst_centers(tmp_path):
+    registry_path = tmp_path / "catalyst_centers.json"
+    registry_path.write_text(json.dumps({"dc-east": _VALID_ENTRY}), encoding="utf-8")
+    ctx = build_context(
+        "list-catalyst-centers", repo_root=tmp_path, registry_path=registry_path
+    )
+    assert set(ctx.registry) == {"dc-east"}
+
+
+def test_build_context_stop_does_not_need_registry_file(tmp_path):
+    # "stop" must not fail just because the registry is missing.
+    ctx = build_context(
+        "stop", repo_root=tmp_path, registry_path=tmp_path / "missing.json"
+    )
+    assert ctx.registry == {}
+
+
+def test_main_reports_clean_error_on_missing_registry(tmp_path, monkeypatch):
+    monkeypatch.setenv("CATALYST_JOB_REPO", str(tmp_path))
+    monkeypatch.setenv("CATALYST_JOB_REGISTRY", str(tmp_path / "missing.json"))
+    exit_code = main(["list-catalyst-centers"])
+    assert exit_code == 1
