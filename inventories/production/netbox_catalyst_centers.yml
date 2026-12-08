@@ -1,7 +1,7 @@
 ---
 plugin: netbox.netbox.nb_inventory
 api_endpoint: https://netbox.corp.suth.com
-token: "{{netbox_corp_api_token}}"
+token: "{{netbox_corp_api_read_token}}"
 validate_certs: false
 config_context: false
 group_names_raw: true
