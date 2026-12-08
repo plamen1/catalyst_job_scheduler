@@ -408,6 +408,47 @@ merged with tests and this file updated:
       real HTTP mocking), several more across `test_helper_dispatch.py`/
       `test_helper_cli.py`/`test_scheduling_units.py` (233 total, up
       from 218). `black`/`mypy`/`bandit` clean.
+
+      **2026-12-08, same day - device resolution real, via Catalyst
+      Center template tags.** The tool owner tested the real resolution
+      chain against the real instance via Postman and came back with
+      confirmed answers: Network Profiles (template → profile → site
+      assignment) exist but can be as broad as a whole floor/site -
+      too broad on their own. The real, intended mechanism is a tag
+      attached directly to the template (confirmed: `GET .../template/{id}`
+      returns `tags` directly; a tag can carry `dynamicRules` for
+      auto-population; `GET .../tag/{id}/member?memberType=networkdevice`
+      resolves its device members, each carrying a confirmed
+      `reachabilityStatus` field). Tool owner's explicit decisions:
+      every template MUST have exactly one tag (a guardrail, not a
+      fallback); offline devices (`reachabilityStatus != "Reachable"`)
+      are never eligible, full stop; a tag must resolve to exactly one
+      online device, hardcoded for v1 ("intent is to perform execution
+      against 1 device on a schedule basis" - expanding to multiple is
+      a deliberate future decision). Resolved with
+      [ADR-0011](adr/0011-template-tag-required-single-device-hardcode.md):
+      `helper/cc_client.py` gains `resolve_target_device` (template →
+      tags → tag membership → online filter → exactly-one check),
+      raising the new `TargetResolutionRejected(guard, message)` on any
+      violation (`no_template_tag`/`ambiguous_template_tag`/
+      `zero_online_devices`/`multiple_target_devices`). `arm` now calls
+      this too (a new, deliberate dependency - arm previously made no
+      live Catalyst Center call at all) so a misconfigured template is
+      rejected the moment an operator picks it, not discovered at the
+      job's first scheduled occurrence. `fire` gains a third outcome
+      alongside `credential_invalid`/`failed`: the `rejected` audit
+      action (already-reserved vocabulary in `jobstore/audit_log.py`,
+      never actually exercised until now), carrying `guard`. `deploy()`
+      calls `resolve_target_device` for real now, still raising
+      `NotImplementedError` only for the remaining piece (the actual
+      deploy POST body and async poll, unconfirmed against a real
+      deploy call). Also confirmed, independently, while discussing
+      this: `forcePushTemplate` is very likely the "ignore compliance
+      baseline mismatch" option described in the GUI deploy flow (plan:
+      set `true` unconditionally, no human in the loop at `fire` time),
+      and the "deploy for NOW" step matches the async task-monitor
+      design already flagged in ADR-0010. 10 new/changed tests (243
+      total, up from 233). `black`/`mypy`/`bandit` clean.
 - [ ] **M5 — missed-job sweep + notifier.** Every Webex/syslog message
       includes `requester` (tool-owner-confirmed 2026-12-03 — tracked as
       a test assertion once the notifier exists).
@@ -760,12 +801,13 @@ this stage — left as a stub per doc 10 §10.4.
       (mandatory) — not started.
 - [ ] `docs/demo-scenarios.md` — not started.
 - [x] ADR for every foundational/guardrail decision — see `docs/adr/`
-      (ten as of 2026-12-08: no approval gate, no catch-up firing,
+      (eleven as of 2026-12-08: no approval gate, no catch-up firing,
       initial job/account/HA scoping, recurring jobs + template-owned
       switches, recurring-only v1, authentication architecture,
       Catalyst Center instance registry, vault-backed credentials +
       privilege split, NetBox-sourced registry refresh, M4's HTTP
-      client) — all written before any code that depends on them.
+      client, template-tag device resolution) — all written before any
+      code that depends on them.
 
 ## Version-control tasks
 
@@ -851,24 +893,18 @@ of 2026-12-02:
   explicitly (`targetInfo`) and has no "get devices for this template"
   lookup, so this can't be a live per-call CC API query; it needs its
   own maintained mapping. What maintains that mapping is still open.
-  **This is also the one thing blocking `deploy()` itself as of
-  2026-12-08** ([ADR-0010](adr/0010-m4-catalyst-center-http-client.md)).
-  **Answered, same day, by the tool owner**: devices come from the
-  template's own attached **Network Profile** in Catalyst Center
-  itself (`GET /dna/intent/api/v1/templates/{templateId}/networkProfilesForSites`
-  → that profile's site assignments → devices at those sites) - not
-  NetBox, not a local mapping file, not a new `JobRequest` field.
-  **Caveat, tool-owner-stated**: a Network Profile can be scoped as
-  broadly as a whole floor/site, which would resolve far more devices
-  than this one template should ever target - the tool owner's own
-  plan is to tag the SPECIFIC switches that belong to a given CLI
-  template, so the real device list is "sites under this profile" ∩
-  "devices tagged for this template," not the profile's site
-  assignment alone. **Where that tag lives (Catalyst Center's own
-  device tags vs. NetBox) and its exact name/format are still open**
-  - tool owner is verifying the whole chain directly against the real
-  instance via Postman before handing over further detail; `deploy()`
-  stays unbuilt until then, not guessed around.
+  **Resolved 2026-12-08** ([ADR-0011](adr/0011-template-tag-required-single-device-hardcode.md)):
+  NOT the Network Profile → site-assignment path first discussed (too
+  broad - a whole floor/site) - the real, decided mechanism is a tag
+  attached directly to the template in Catalyst Center itself,
+  confirmed via the tool owner's own Postman testing
+  (`GET .../template/{id}`'s own `tags` field →
+  `GET .../tag/{id}/member?memberType=networkdevice`). Built in
+  `helper/cc_client.py`'s `resolve_target_device`: every template must
+  have exactly one tag (enforced at `arm` time too, not just `fire`);
+  that tag must resolve to exactly one device with
+  `reachabilityStatus == "Reachable"` (offline devices never eligible;
+  multiple online devices rejected, not allowed - hardcoded for v1).
 - Whether Catalyst Center's template deploy v2 is genuinely
   asynchronous the way forum reports (not Cisco's official docs)
   describe it - `POST` returning a `taskId`, the real `deploymentId`

@@ -226,9 +226,94 @@ def test_request_raises_catalyst_center_error_on_non_json_response(client, monke
         client.status(INSTANCE, "dep-123")
 
 
-# --- deploy (not built - docs/ROADMAP.md M4 entry) --------------------------
+# --- resolve_target_device (docs/adr/0011) ----------------------------------
+
+_ONE_TAG = [{"id": "tag-1", "name": "VLAN-CHANGE-switchY-siteX"}]
+_TWO_TAGS = [{"id": "tag-1", "name": "a"}, {"id": "tag-2", "name": "b"}]
 
 
-def test_deploy_raises_naming_the_target_device_gap(client):
-    with pytest.raises(NotImplementedError, match="target-device"):
-        client.deploy(INSTANCE, "vlan-prune-v3")
+def _device(hostname="sw1", reachable=True):
+    return {
+        "hostname": hostname,
+        "managementIpAddress": "10.0.0.1",
+        "reachabilityStatus": "Reachable" if reachable else "Unreachable",
+    }
+
+
+def _fake_cc_requests(monkeypatch, *, tags, members):
+    """Mocks the auth call plus the two GETs resolve_target_device makes -
+    template detail (flat body, tags at top level) then tag/{id}/member
+    (wrapped in {"response": [...]})."""
+    _patch_auth_ok(monkeypatch)
+
+    def fake_request(self, method, url, **kwargs):
+        if url.endswith("/member"):
+            return _FakeResponse(200, {"response": members})
+        return _FakeResponse(200, {"tags": tags})
+
+    monkeypatch.setattr(requests.Session, "request", fake_request)
+
+
+def test_resolve_target_device_returns_the_one_online_device(client, monkeypatch):
+    _fake_cc_requests(monkeypatch, tags=_ONE_TAG, members=[_device()])
+    assert client.resolve_target_device(INSTANCE, "tmpl-1") == _device()
+
+
+def test_resolve_target_device_filters_out_offline_devices(client, monkeypatch):
+    # One online, one offline - must return just the online one, not raise
+    # "multiple_target_devices".
+    _fake_cc_requests(
+        monkeypatch,
+        tags=_ONE_TAG,
+        members=[_device("sw1", reachable=True), _device("sw2", reachable=False)],
+    )
+    result = client.resolve_target_device(INSTANCE, "tmpl-1")
+    assert result["hostname"] == "sw1"
+
+
+def test_resolve_target_device_rejects_no_tag(client, monkeypatch):
+    _fake_cc_requests(monkeypatch, tags=[], members=[])
+    with pytest.raises(cc_client.TargetResolutionRejected) as exc_info:
+        client.resolve_target_device(INSTANCE, "tmpl-1")
+    assert exc_info.value.guard == "no_template_tag"
+
+
+def test_resolve_target_device_rejects_multiple_tags(client, monkeypatch):
+    _fake_cc_requests(monkeypatch, tags=_TWO_TAGS, members=[])
+    with pytest.raises(cc_client.TargetResolutionRejected) as exc_info:
+        client.resolve_target_device(INSTANCE, "tmpl-1")
+    assert exc_info.value.guard == "ambiguous_template_tag"
+
+
+def test_resolve_target_device_rejects_zero_online_devices(client, monkeypatch):
+    _fake_cc_requests(monkeypatch, tags=_ONE_TAG, members=[_device(reachable=False)])
+    with pytest.raises(cc_client.TargetResolutionRejected) as exc_info:
+        client.resolve_target_device(INSTANCE, "tmpl-1")
+    assert exc_info.value.guard == "zero_online_devices"
+
+
+def test_resolve_target_device_rejects_multiple_online_devices(client, monkeypatch):
+    _fake_cc_requests(
+        monkeypatch, tags=_ONE_TAG, members=[_device("sw1"), _device("sw2")]
+    )
+    with pytest.raises(cc_client.TargetResolutionRejected) as exc_info:
+        client.resolve_target_device(INSTANCE, "tmpl-1")
+    assert exc_info.value.guard == "multiple_target_devices"
+
+
+# --- deploy (device resolution real, deploy POST not built - ROADMAP M4) ----
+
+
+def test_deploy_resolves_device_then_raises_naming_the_remaining_gap(
+    client, monkeypatch
+):
+    _fake_cc_requests(monkeypatch, tags=_ONE_TAG, members=[_device()])
+    with pytest.raises(NotImplementedError, match="deploy POST"):
+        client.deploy(INSTANCE, "tmpl-1")
+
+
+def test_deploy_propagates_target_resolution_rejection(client, monkeypatch):
+    _fake_cc_requests(monkeypatch, tags=[], members=[])
+    with pytest.raises(cc_client.TargetResolutionRejected) as exc_info:
+        client.deploy(INSTANCE, "tmpl-1")
+    assert exc_info.value.guard == "no_template_tag"
