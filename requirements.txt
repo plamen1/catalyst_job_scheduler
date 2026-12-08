@@ -26,3 +26,10 @@ ansible-core>=2.15,<3
 # (same dependency doc 14 §14.9 step 3 already names for the OTHER
 # tools that use that collection).
 pynetbox>=7,<8
+# helper/cc_client.py's own real M4 implementation - plain REST calls
+# against Catalyst Center's documented API, not the cisco.catalystcenter
+# Ansible collection (checked directly, 2026-12-08: no confirmed preview/
+# status module, contradictory version docs - see docs/adr's M4
+# discussion). Already an indirect dependency via pynetbox; listed here
+# explicitly since this tool's own code imports it directly too.
+requests>=2.31,<3

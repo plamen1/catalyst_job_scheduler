@@ -7,8 +7,8 @@ tmp_path directories and a fake Catalyst Center client.
 
 Every verb that touches a `catalyst_center` resolves it against
 `cc_registry.py`'s own registry (docs/adr/0007) before it reaches the
-(stubbed, until M4) `cc_client` - `arm` at creation time, the rest
-right before use.
+real `cc_client` (M4) - `arm` at creation time, the rest right before
+use.
 """
 
 from __future__ import annotations
@@ -19,13 +19,19 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+import requests
+
 from jobstore import audit_log, claims, store
 from schema.models import JobRequest
 from scheduling import calendar as sched_calendar
 from scheduling import units as sched_units
 
-from helper import cc_registry, netbox_registry
-from helper.cc_client import CatalystCenterAuthRejected, CatalystCenterClient
+from helper import cc_registry, netbox_registry, tls_policy, vault_credential
+from helper.cc_client import (
+    CatalystCenterAuthRejected,
+    CatalystCenterClient,
+    CatalystCenterError,
+)
 from helper.cc_registry import CatalystCenterInstance
 
 ALLOWED_VERBS = (
@@ -85,12 +91,22 @@ class HelperContext:
     netbox_auth_path: Optional[Path] = None
     ansible_collections_path: Optional[Path] = None
     ansible_inventory_bin: str = "ansible-inventory"
-    # docs/adr/0009 - decrypts authentication/netbox_auth.yml's own
-    # ansible-vault encryption. Automation-design's shared
-    # /etc/automation-vault/vault-pass (ADR-0005), same value
-    # docs/adr/0008's credential decrypt already reads - not yet wired
-    # there either (M4's job), but refresh-registry needs it today.
-    netbox_vault_pass_path: Optional[Path] = None
+    # Automation-design's existing shared /etc/automation-vault/vault-pass
+    # (ADR-0005) - decrypts BOTH authentication/netbox_auth.yml
+    # (docs/adr/0009) and config/catalyst_center_credentials.yml
+    # (docs/adr/0008); one field, not two, since it's the same file
+    # either way. `refresh-registry` passes it to `netbox_registry.py`;
+    # `list-templates`/`preview`/`fire`/`status` pass it on, lazily,
+    # through `cc_client.RequestsCatalystCenterClient`.
+    vault_pass_path: Optional[Path] = None
+    # docs/adr/0008/M4 - `cc_client.py`'s own two inputs, read lazily
+    # inside each CC-calling method, never eagerly here - a verb that
+    # never actually calls Catalyst Center (`arm`/`stop`/
+    # `refresh-registry`) never touches either file, with no verb-
+    # gating needed to keep that true.
+    cc_credentials_path: Optional[Path] = None
+    tls_policy_path: Optional[Path] = None
+    ansible_vault_bin: str = "ansible-vault"
 
 
 def dispatch(
@@ -136,6 +152,34 @@ def _resolve_instance(
         return cc_registry.resolve_instance(ctx.registry, catalyst_center)
     except cc_registry.RegistryError as exc:
         raise HelperError(str(exc)) from exc
+
+
+# Every failure mode a live Catalyst Center call can raise, for the
+# THREE verbs that aren't job-scoped audit events (`list-templates`/
+# `preview`/`status`) - `fire` handles these itself, separately, since
+# it needs a closing audit event instead of a clean exit code.
+_CC_CLIENT_ERRORS = (
+    CatalystCenterError,
+    vault_credential.CredentialDecryptError,
+    tls_policy.TlsPolicyError,
+    requests.RequestException,
+)
+
+
+def _call_cc_client(verb: str, fn: Any, *args: Any) -> Any:
+    """Wraps a `ctx.cc_client` call for the non-`fire` verbs - turns
+    every real-world failure (bad credential, bad TLS policy file,
+    connection/timeout error, a rejected auth call) into a clean
+    `HelperError` instead of a bare traceback reaching whoever invoked
+    this. `CatalystCenterAuthRejected` is a `CatalystCenterError`
+    subclass, so it's covered here too - there is no job-scoped
+    `credential_invalid` audit event to write for an ad-hoc
+    `list-templates`/`preview`/`status` call, only `fire`'s own.
+    """
+    try:
+        return fn(*args)
+    except _CC_CLIENT_ERRORS as exc:
+        raise HelperError(f"{verb} failed: {exc}") from exc
 
 
 def _handle_arm(
@@ -271,6 +315,25 @@ def _handle_fire(
             detail=str(exc),
         )
         return {"job_id": job_id, "status": "credential_invalid"}
+    except Exception as exc:  # noqa: BLE001 - deliberate, see below
+        # `fired` has ALREADY been written above - letting ANYTHING
+        # else escape here (a bad credential decrypt, a malformed TLS
+        # policy, a connection/timeout error, an unparseable response,
+        # deploy()'s own not-yet-built NotImplementedError while the
+        # target-device source is undecided, or a genuine bug) would
+        # leave this occurrence's audit trail with no closing event at
+        # all - a silent miss, exactly what ADR-0002 exists to prevent.
+        # A bare `except Exception` is deliberate ONLY here, for that
+        # one reason; nowhere else in this codebase does this.
+        audit_log.append_event(
+            ctx.audit_log_path,
+            action=audit_log.ACTION_FAILED,
+            job_id=job_id,
+            requester=request.requester,
+            occurrence_time=occurrence_key,
+            detail=str(exc),
+        )
+        return {"job_id": job_id, "status": "failed"}
 
     audit_log.append_event(
         ctx.audit_log_path,
@@ -303,7 +366,10 @@ def _handle_list_templates(
 ) -> Dict[str, Any]:
     catalyst_center = _require_str(args, "catalyst_center")
     instance = _resolve_instance(ctx, catalyst_center)
-    return {"templates": ctx.cc_client.list_templates(instance)}
+    templates = _call_cc_client(
+        "list-templates", ctx.cc_client.list_templates, instance
+    )
+    return {"templates": templates}
 
 
 def _handle_preview(
@@ -312,7 +378,7 @@ def _handle_preview(
     catalyst_center = _require_str(args, "catalyst_center")
     template_id = _require_str(args, "template_id")
     instance = _resolve_instance(ctx, catalyst_center)
-    return ctx.cc_client.preview(instance, template_id)
+    return _call_cc_client("preview", ctx.cc_client.preview, instance, template_id)
 
 
 def _handle_status(
@@ -324,7 +390,7 @@ def _handle_status(
     if request is None:
         raise HelperError(f"no such job: {job_id!r}")
     instance = _resolve_instance(ctx, request.catalyst_center)
-    return ctx.cc_client.status(instance, deployment_id)
+    return _call_cc_client("status", ctx.cc_client.status, instance, deployment_id)
 
 
 def _handle_refresh_registry(
@@ -353,7 +419,7 @@ def _handle_refresh_registry(
         fetched = netbox_registry.fetch_registry_from_netbox(
             ctx.netbox_inventory_path,
             ctx.netbox_auth_path,
-            vault_pass_path=ctx.netbox_vault_pass_path,
+            vault_pass_path=ctx.vault_pass_path,
             ansible_inventory_bin=ctx.ansible_inventory_bin,
             collections_path=ctx.ansible_collections_path,
         )
