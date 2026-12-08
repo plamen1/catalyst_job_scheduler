@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from helper import cli
 from helper.cli import UsageError, build_context, main, parse_argv
 
 
@@ -74,9 +75,6 @@ def test_empty_argv_rejected():
 
 _VALID_ENTRY = {
     "base_url": "https://cc-east.example.com",
-    "username": "svc-catalyst-job",
-    "ca_bundle": "/etc/catalyst_job/dc-east-ca.pem",
-    "credential_file": "/etc/credstore.encrypted/catalyst_job_master_credential__dc-east",
 }
 
 
@@ -102,3 +100,21 @@ def test_main_reports_clean_error_on_missing_registry(tmp_path, monkeypatch):
     monkeypatch.setenv("CATALYST_JOB_REGISTRY", str(tmp_path / "missing.json"))
     exit_code = main(["list-catalyst-centers"])
     assert exit_code == 1
+
+
+# --- sudo_user resolution (docs/adr/0008) -----------------------------------
+
+
+def test_resolve_sudo_user_prefers_sudo_user_env(monkeypatch):
+    monkeypatch.setenv("SUDO_USER", "alice")
+    assert cli._resolve_sudo_user() == "alice"
+
+
+def test_resolve_sudo_user_falls_back_to_real_os_user_when_unset(monkeypatch):
+    # arm/stop still go through sudo, so SUDO_USER is set for them;
+    # fire/list-templates/preview/status/list-catalyst-centers no longer
+    # cross into root at all (ADR-0008) - nothing sets SUDO_USER for
+    # those, so this must fall back, never raise and never return "".
+    monkeypatch.delenv("SUDO_USER", raising=False)
+    monkeypatch.setattr(cli.getpass, "getuser", lambda: "gnoc-service")
+    assert cli._resolve_sudo_user() == "gnoc-service"

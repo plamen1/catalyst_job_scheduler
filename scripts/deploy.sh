@@ -190,15 +190,17 @@ KEEP_RELEASES="${CATALYST_JOB_SCHEDULER_KEEP_RELEASES:-5}"
 # OPERATOR_GROUP gets NO write access to code/config at any point.
 ADMIN_GROUP="${CATALYST_JOB_SCHEDULER_ADMIN_GROUP:-netauto-admins}"
 OPERATOR_GROUP="${CATALYST_JOB_SCHEDULER_OPERATOR_GROUP:-netauto-operators}"
-# NOT netauto-svc, deliberately - this tool's own real writer of var/
-# is root (the root-mediated helper, ADR-0003/0006 - systemd-creds
-# decrypt needs root, so the helper runs as root via sudo, not as
-# netauto-svc the way every Ansible-wrapped tool's runtime state is
-# written). root has no EPERM limitation chown'ing to OPERATOR_GROUP,
-# unlike netauto-svc (doc 14 §14.3's own "actual fix" explains why that
-# limitation exists for OTHER tools) - so this is simpler here, not a
-# workaround.
-SVC_USER="${CATALYST_JOB_SCHEDULER_SVC_USER:-root}"
+# gnoc-service, not root (docs/adr/0008, revising M7's original
+# root default) - `fire` (this tool's own most frequent, fully
+# unattended write to var/: claims/, audit_log.jsonl) runs directly as
+# gnoc-service now, no sudo at all, since ADR-0008 retired the one
+# reason it ever needed root (systemd-creds decrypt needing it - the
+# credential is ansible-vault-encrypted now, needing only vault-readers
+# membership, not root). root still writes var/ too, during arm (job
+# store + armed audit event) - that stays fine unchanged: root ignores
+# ownership entirely, so a root-owned write lands in a gnoc-service-
+# owned, setgid directory (below) without any special-casing here.
+SVC_USER="${CATALYST_JOB_SCHEDULER_SVC_USER:-gnoc-service}"
 REPO_NAME="catalyst_job_scheduler"
 
 # Paths that must persist across releases - see the "Shared runtime-
@@ -206,10 +208,15 @@ REPO_NAME="catalyst_job_scheduler"
 # into shared/, never copied per-release. One directory, not several -
 # jobstore/store.py's jobs_dir, jobstore/audit_log.py's audit_log_path,
 # and jobstore/claims.py's claims_dir all live under the single var/
-# helper/cli.py's build_context() points at (no .service-home/ either -
-# this tool's own credential is a systemd-creds-encrypted file OUTSIDE
-# the checkout entirely, see scripts/provision-credential.sh, not an
-# Ansible-vault-password file inside it).
+# helper/cli.py's build_context() points at. No .service-home/ here
+# either (docs/adr/0008) - this tool's own credential is an ordinary
+# git-tracked, ansible-vault-encrypted file INSIDE the checkout
+# (config/catalyst_center_credentials.yml, caught by the generic
+# chmod/chown loop below like any other tracked file), and the vault
+# PASSWORD that decrypts it is automation-design's existing shared
+# /etc/automation-vault/vault-pass (ADR-0005) - read directly by
+# whichever account is `vault-readers` (netauto-svc, gnoc-service),
+# never copied or symlinked into this tool's own tree at all.
 SHARED_PATHS="var"
 
 LIVE_LINK="$BASE_DIR/$REPO_NAME"

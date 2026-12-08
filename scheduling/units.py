@@ -10,18 +10,22 @@ generator (or re-validate its shape) before ever writing it into a path
 on disk, a unit name, or a command line.
 
 Fire-time process chain (docs/adr/0003 Decision/docs/adr/0006 Decision 4,
-settled here since no ADR had pinned down which account runs `fire`):
-the installed *timer* fires the *service*, which runs as `gnoc-service`
-(docs/adr/0003's dedicated execution identity) - not root, and not
-`netauto-svc`. `systemd-creds decrypt` needs root when the host has no
-TPM (unverified for the real host - see docs/ROADMAP.md), so the service
-unit's `ExecStart=` re-escalates through `sudo` to the same root-mediated
-helper every creation-time call already goes through, via its own
-separate sudoers line scoped to the `fire` verb only (never a wildcard -
-see docs/adr/0006 Decision 5's fixed verb allowlist). This keeps exactly
-one process (the helper, running as root) ever calling
-`systemd-creds decrypt`, whether reached from an operator's interactive
-`netauto` invocation or from this unit at fire time.
+revised by docs/adr/0008): the installed *timer* fires the *service*,
+which runs directly as `gnoc-service` (docs/adr/0003's dedicated
+execution identity) - no `sudo`, no re-escalation to root at all.
+ADR-0008 retired the one reason `fire` ever needed root (`systemd-creds
+decrypt` needing it): the credential is now an ansible-vault-encrypted
+file any `vault-readers` member can decrypt directly, and `fire` never
+writes or removes a systemd unit (only `arm`/`stop` do - the one thing
+that genuinely still needs root, ADR-0003's own privilege boundary,
+unrelated to credentials). `gnoc-service` joined `vault-readers`
+specifically so this unit can decrypt its own credential without
+crossing a privilege boundary at all - see docs/adr/0008's Consequences
+for what that extends its own reach to. Because this unit no longer
+calls `sudo`, it can set `NoNewPrivileges=true` (doc 14 SS14.10's own
+note: a unit whose `ExecStart=` calls `sudo` cannot set this - sudo is
+setuid and NNP blocks exactly the privilege-elevation mechanism it
+depends on; that constraint no longer applies here).
 """
 
 from __future__ import annotations
@@ -83,7 +87,8 @@ Description=catalyst_job_scheduler fire {job_id}
 [Service]
 Type=oneshot
 User=gnoc-service
-ExecStart=/usr/bin/sudo {helper_path} fire {job_id}
+NoNewPrivileges=true
+ExecStart={helper_path} fire {job_id}
 """
 
 

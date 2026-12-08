@@ -11,9 +11,6 @@ from scheduling.calendar import occurrence_key
 FAKE_INSTANCE = CatalystCenterInstance(
     key="dc-east",
     base_url="https://cc-east.example.com",
-    username="svc-catalyst-job",
-    ca_bundle="/etc/catalyst_job/dc-east-ca.pem",
-    credential_file="/etc/credstore.encrypted/catalyst_job_master_credential__dc-east",
 )
 
 

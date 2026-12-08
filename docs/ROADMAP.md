@@ -246,6 +246,60 @@ merged with tests and this file updated:
       decrypt that instance's password → mint a bearer token → call →
       let the token go out of scope, never cached). 16 new/changed
       tests (185 total, up from 169). `black`/`mypy`/`bandit` clean.
+
+      **2026-12-08, ADR-0008 - vault-backed credentials and a real
+      privilege split.** Two threads from the tool owner converged: (1)
+      pull the Catalyst Center instance list from NetBox instead of a
+      hand-maintained file (deferred - tracked below, waiting on the
+      tool owner's own NetBox inventory), with `ca_bundle` turning out
+      to be a fleet-wide constant, not per-instance, once discussed;
+      (2) "stick with the existing design" - move the master credential
+      to the same ansible-vault pattern every other tool already uses,
+      decrypted via automation-design's shared `/etc/automation-vault/vault-pass`
+      (ADR-0005), the same way `netbox-automation-svc` does, not kept
+      separate the way ADR-0006 originally decided. Checking the code
+      before building surfaced that (2) changes more than credential
+      storage: `fire` was only ever root-mediated because
+      `systemd-creds` decrypt was believed to need root - confirmed by
+      reading `_handle_fire` directly that it never touches a systemd
+      unit at all, so once the credential no longer needs root to
+      decrypt, nothing else requires `fire` to run as root either.
+      Resolved with [ADR-0008](adr/0008-vault-backed-credentials-and-privilege-split-execution.md):
+      `config/catalyst_center_credentials.yml` (new, ansible-vault
+      whole-file-encrypted, username+password together per instance -
+      removes ADR-0007's own accepted username/password-drift
+      trade-off instead of just mitigating it) replaces
+      `helper/credential.py`/`scripts/provision-credential.sh`
+      (deleted) and `systemd-creds` entirely - zero consumers of it
+      left in this program. `cc_registry.CatalystCenterInstance` drops
+      to just `key`/`base_url`; `ca_bundle`/TLS-verify becomes one
+      fixed, non-per-instance policy (`helper/tls_policy.py`,
+      `config/tls_policy.json`, `verify: false` until a real enterprise
+      cert is installed - not consumed anywhere yet, M4's job).
+      Privilege now splits three ways: root mediates only `arm`/`stop`
+      (`deploy/sudoers.d/netauto-svc` narrowed from six verbs to two);
+      `netauto-svc` runs `list-catalyst-centers`/`list-templates`/
+      `preview`/`status` directly, no sudo (already a `vault-readers`
+      member); `gnoc-service` runs `fire` directly, no sudo at all
+      (newly joined to `vault-readers`, `deploy/sudoers.d/gnoc-service`
+      deleted outright - nothing left for it to authorize).
+      `scheduling/units.py`'s fire-time unit drops `sudo` from
+      `ExecStart=` and gains `NoNewPrivileges=true` (automation-design
+      doc 14 §14.10's own documented interaction - a unit calling
+      `sudo` can't set that, and this one no longer calls it).
+      `helper/cli.py` gained `_resolve_sudo_user()` (falls back to the
+      real OS user when nothing went through `sudo` - `netauto-svc`/
+      `gnoc-service` directly - not a weaker attribution than before,
+      since `fire`'s `fired_by` was always literally `"gnoc-service"`
+      regardless of how it got there). `scripts/deploy.sh`'s `SVC_USER`
+      default changes from `root` to `gnoc-service` (now `var/`'s real
+      unattended writer); `scripts/provision-accounts.sh` adds
+      `gnoc-service` to `vault-readers`. Also added to
+      automation-design itself: doc 14 §14.11, generalizing "no human
+      owns a service account, only root sees what it sees" as a named
+      principle (this discussion's own question about `gnoc-service`),
+      so the next tool doesn't re-derive it. 16 new/changed tests (201
+      total, up from 185). `black`/`mypy`/`bandit` clean.
 - [ ] **M5 — missed-job sweep + notifier.** Every Webex/syslog message
       includes `requester` (tool-owner-confirmed 2026-12-03 — tracked as
       a test assertion once the notifier exists).
@@ -598,11 +652,12 @@ this stage — left as a stub per doc 10 §10.4.
       (mandatory) — not started.
 - [ ] `docs/demo-scenarios.md` — not started.
 - [x] ADR for every foundational/guardrail decision — see `docs/adr/`
-      (seven as of 2026-12-07: no approval gate, no catch-up firing,
+      (eight as of 2026-12-08: no approval gate, no catch-up firing,
       initial job/account/HA scoping, recurring jobs + template-owned
       switches, recurring-only v1, authentication architecture,
-      Catalyst Center instance registry) — all written before any code
-      that depends on them.
+      Catalyst Center instance registry, vault-backed credentials +
+      privilege split) — all written before any code that depends on
+      them.
 
 ## Version-control tasks
 
@@ -650,14 +705,29 @@ of 2026-12-02:
   there is now a concrete place to put the answer -
   `config/catalyst_centers.json`, one entry per instance - just no real
   entries yet.
-- Whether `systemd-creds`'s `--name=` binding adds anything beyond the
-  swap protection one-file-per-instance naming already gives informally
-  (ADR-0007, narrowing ADR-0006's own open item) — check `man
-  systemd-creds` on the real host.
-- How/when the CA bundle each registry entry's `ca_bundle` points at
-  actually gets provisioned onto the host, and whether M4's real client
-  should refuse to start if it's missing rather than let the HTTPS call
-  fail later (ADR-0007) — no script or decision for either yet.
+- **Moot as of 2026-12-08** (ADR-0008): whether `systemd-creds`'s
+  `--name=` binding adds anything beyond the swap protection one-file-
+  per-instance naming already gave informally — `systemd-creds` has no
+  consumer left in this tool at all, so this no longer applies here.
+  Not formally re-closed in ADR-0006/0007's own bodies, per the
+  decision/finding split.
+- How/when the enterprise CA bundle `config/tls_policy.json` points at
+  actually gets installed onto the host, and whether its certificate
+  actually covers however `base_url` identifies each instance (an IP
+  literal needs an IP SAN) — `verify: false` until this is confirmed
+  (ADR-0008); no script or decision for provisioning the bundle itself
+  yet.
+- Whether `config/catalyst_centers.json`'s refresh (once it's sourced
+  from NetBox - see below) should be its own new fixed verb on this
+  helper (`refresh-registry`, root-run), and whether a changed
+  `base_url` for an already-known key should apply automatically with
+  a Webex/audit notice, or wait for an explicit accept - raised while
+  scoping ADR-0008, not yet decided.
+- The real NetBox device-role filter's query parameter name for
+  `net-catalyst-center` (`role=`, per the tool owner - not yet
+  cross-checked against this program's own `netbox` repo, whose one
+  existing worked example filters by `status`/`has_primary_ip`, not by
+  role, so there's no internal precedent to confirm it against).
 - The missed-job sweep's own cadence/grace-period length, and how it
   enumerates "expected occurrences" from a recurrence rule in code —
   needs a real executor's typical deploy+poll duration first, not a

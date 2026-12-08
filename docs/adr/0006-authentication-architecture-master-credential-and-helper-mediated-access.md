@@ -6,6 +6,15 @@
   [ADR-0003](0003-initial-job-account-and-ha-scoping.md) — their bodies
   are left as the original record per automation-design doc 06
   §6.2/§6.3's decision/finding split; only status lines point here).
+  **2026-12-08:** Decision items 2 ("the only credential... both the
+  live, creation-time lookups and the fire-time deploy/status calls" —
+  i.e. the helper mediates every live call) and 4 (`systemd-creds`,
+  "stored separately from `vault-readers`") revised by
+  [ADR-0008](0008-vault-backed-credentials-and-privilege-split-execution.md) —
+  the credential is now ansible-vault-encrypted, decrypted directly by
+  whichever account is running (no longer root-only), and only
+  `arm`/`stop` still cross into root at all. This body is left as the
+  original record; read ADR-0008 for what actually holds today.
 - **Date:** 2026-12-02.
 - **Owner:** see README.md's own Owner section (TODO once assigned).
 

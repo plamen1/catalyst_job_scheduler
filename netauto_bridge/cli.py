@@ -1,11 +1,19 @@
-"""The real I/O boundary: re-escalates via `sudo` into the root-mediated
-helper (`helper/cli.py`), after `translate.py` reshapes netauto's own
-call into that program's argv shape. Runs as `netauto-svc` - this
-process itself never touches a credential or a privileged path; `sudo`
-is what crosses into root, authorized by its own dedicated sudoers file
+"""The real I/O boundary: runs as `netauto-svc`, after `translate.py`
+reshapes netauto's own call into `helper/cli.py`'s own argv shape.
+
+**Two paths, not one (docs/adr/0008).** `arm`/`stop` are the only
+verbs that still need root (writing/removing systemd unit files,
+ADR-0003's privilege boundary) - this process re-escalates via `sudo`
+for exactly those two, authorized by its own dedicated sudoers file
 (not the shared `netauto-operators`/`netauto-admins` rule - see
 docs/ROADMAP.md's M6 entry), never `SETENV` (same reasoning as
-automation-design doc 14 §14.4's own launcher).
+automation-design doc 14 §14.4's own launcher). Every other verb
+(`list-catalyst-centers`/`list-templates`/`preview`/`status`) needs no
+root at all now that credential decrypt no longer does (`netauto-svc`
+is already a `vault-readers` member, ADR-0005) - this process invokes
+the helper directly, with no `sudo` anywhere in that call, which also
+means `$SUDO_USER` is never reset away from whatever this process's
+own environment already carries.
 
 Not wired to a real installed path anywhere yet - no sudoers file, no
 real `/opt/automation/catalyst_job_scheduler` checkout. `netauto`'s own
@@ -28,24 +36,33 @@ from netauto_bridge.translate import (
 DEFAULT_HELPER_PATH = "/opt/automation/catalyst_job_scheduler/bin/catalyst-job-helper"
 DEFAULT_SUDO_BIN = "sudo"
 
+# The only two verbs that still cross into root (docs/adr/0008) -
+# writing/removing a systemd unit file, ADR-0003's own privilege
+# boundary, unrelated to credentials. Every other verb this module
+# forwards runs the helper directly, as netauto-svc.
+_ROOT_MEDIATED_VERBS = ("arm", "stop")
 
-def build_sudo_command(
+
+def build_command(
     argv: List[str],
     *,
     helper_path: str = DEFAULT_HELPER_PATH,
     sudo_bin: str = DEFAULT_SUDO_BIN,
 ) -> List[str]:
-    """Pure - the actual shape of the sudo call this process makes.
-    Separated from main() so it's testable without a real subprocess.
+    """Pure - the actual command this process runs, with or without
+    `sudo` depending on the verb. Separated from main() so it's
+    testable without a real subprocess.
     """
     action, _env_name, request = parse_netauto_argv(argv)
     helper_args = translate_to_helper_args(action, request)
-    return [sudo_bin, helper_path, *helper_args]
+    if action in _ROOT_MEDIATED_VERBS:
+        return [sudo_bin, helper_path, *helper_args]
+    return [helper_path, *helper_args]
 
 
 def main(argv: List[str]) -> int:
     try:
-        cmd = build_sudo_command(argv)
+        cmd = build_command(argv)
     except TranslateError as exc:
         print(f"usage error: {exc}", file=sys.stderr)
         return 2

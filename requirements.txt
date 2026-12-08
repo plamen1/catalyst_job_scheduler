@@ -12,3 +12,8 @@
 # which hard-pins paramiko against a confirmed SSH-kex incompatibility).
 # Revisit if/when one is.
 pydantic>=2,<3
+# helper/vault_credential.py parses ansible-vault's decrypted output
+# (docs/adr/0008) - this tool still has no Ansible role and never will
+# (ADR-0003/0006); PyYAML alone, not ansible-core, is what's needed to
+# parse that one YAML blob.
+PyYAML>=6,<7

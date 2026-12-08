@@ -1,9 +1,6 @@
 {
-  "_comment": "Template only - JSON has no real comment syntax, so this key documents the shape instead. Delete it in the real config/catalyst_centers.json; it is not read by helper/cc_registry.py (which requires base_url/username/ca_bundle/credential_file on every entry it DOES read, and would reject this key too if it were kept in the real file).",
+  "_comment": "Template only - JSON has no real comment syntax, so this key documents the shape instead. Delete it in the real config/catalyst_centers.json; it is not read by helper/cc_registry.py (which requires base_url on every entry it DOES read, and would reject this key too if it were kept in the real file). base_url is non-secret (docs/adr/0007); username AND password for this same key live together, ansible-vault-encrypted, in config/catalyst_center_credentials.yml (docs/adr/0008) - add an entry there under the SAME key whenever an entry is added here, or that instance can never actually authenticate.",
   "example-region": {
-    "base_url": "https://catalyst-center.example.com",
-    "username": "svc-catalyst-job",
-    "ca_bundle": "/etc/catalyst_job/example-region-ca.pem",
-    "credential_file": "/etc/credstore.encrypted/catalyst_job_master_credential__example-region"
+    "base_url": "https://catalyst-center.example.com"
   }
 }

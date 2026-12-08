@@ -1,38 +1,51 @@
-"""The argv/environment boundary for the root-mediated helper - the
-actual program sudoers authorizes. Parses argv into (verb, args),
-reads $SUDO_USER (set by sudo itself before this process ever runs -
-docs/adr/0006 item 7), loads the Catalyst Center instance registry when
-the verb actually needs one (docs/adr/0007 - the actual master-
-credential decrypt happens later, inside the real M4 client, once it
-knows WHICH instance's file to open), and turns a HelperError into a
-clean nonzero exit instead of a stack trace - this runs as root; it
-must never print more than the verb itself decided to return.
+"""The argv/environment boundary for this tool's helper. Parses argv
+into (verb, args), resolves the invoking identity (see
+`_resolve_sudo_user` below), loads the Catalyst Center instance
+registry when the verb actually needs one (docs/adr/0007 - the actual
+master-credential decrypt happens later, inside the real M4 client,
+once it knows WHICH instance's credential entry to open), and turns a
+HelperError into a clean nonzero exit instead of a stack trace.
 
-Two call shapes, matching how the two sudoers lines actually invoke
-this (see docs/ROADMAP.md's M3 entry):
+**Not uniformly root anymore (docs/adr/0008).** Only `arm`/`stop`
+genuinely need root (writing/removing systemd unit files, ADR-0003's
+privilege boundary) and reach this program through `sudo`, so
+`$SUDO_USER` is set for them. `list-catalyst-centers`/`list-templates`/
+`preview`/`status`/`fire` need no root at all now that the credential
+is ansible-vault-encrypted, not `systemd-creds`-encrypted - they run
+this program directly, as `netauto-svc` or `gnoc-service`, with no
+`sudo` anywhere in their chain, so `$SUDO_USER` is never set for them.
+`_resolve_sudo_user` falls back to the real OS user in that case -
+still a meaningful, attributable identity (`netauto-svc`/
+`gnoc-service`), never "nobody."
+
+Two call shapes, matching how the two sudoers lines (now `arm`/`stop`
+only) and the four direct-invocation verbs actually invoke this (see
+docs/ROADMAP.md's M3 entry):
   <helper> fire <job_id>              - the fire-time service unit's
-                                         ExecStart= (scheduling/units.py)
-  <helper> stop <job_id>
+                                         ExecStart= (scheduling/units.py),
+                                         no sudo
+  <helper> stop <job_id>              - via sudo (netauto-svc -> root)
   <helper> status <job_id> <deployment_id>
   <helper> list-catalyst-centers
   <helper> list-templates --request '{"catalyst_center": "..."}'
   <helper> preview --request '{"catalyst_center": "...", "template_id": "..."}'
-  <helper> arm --request '{"catalyst_center": "...", ...}'   (full JobRequest, minus requester)
+  <helper> arm --request '{"catalyst_center": "...", ...}'   (full JobRequest, minus requester) - via sudo
 
 Not wired to a real, deployed path anywhere yet - no sudoers file, no
-real systemd-creds-encrypted credential file, no real Catalyst Center
+real ansible-vault-encrypted credential file, no real Catalyst Center
 client (M4). This is the program those pieces will eventually point at.
 """
 
 from __future__ import annotations
 
+import getpass
 import json
 import os
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
-from helper import cc_registry, credential
+from helper import cc_registry, vault_credential
 from helper.cc_client import NotImplementedCatalystCenterClient
 from helper.dispatch import HelperContext, HelperError, dispatch
 
@@ -112,6 +125,20 @@ def build_context(verb: str, *, repo_root: Path, registry_path: Path) -> HelperC
     )
 
 
+def _resolve_sudo_user() -> str:
+    """The invoking identity to attribute this action to. `$SUDO_USER`
+    (set by sudo itself) when a verb actually went through sudo
+    (`arm`/`stop`); otherwise (docs/adr/0008 - `list-catalyst-centers`/
+    `list-templates`/`preview`/`status`/`fire` all run this program
+    directly now) falls back to the real OS user running this process -
+    `netauto-svc` or `gnoc-service`, never empty. This is not a weaker
+    attribution than before: `fire`'s old `fired_by` was always
+    literally `"gnoc-service"` anyway (sudoers only ever let that one
+    account invoke it), achieved via `$SUDO_USER` purely incidentally.
+    """
+    return os.environ.get("SUDO_USER") or getpass.getuser()
+
+
 def main(argv: List[str]) -> int:
     try:
         verb, args = parse_argv(argv)
@@ -119,7 +146,7 @@ def main(argv: List[str]) -> int:
         print(f"usage error: {exc}", file=sys.stderr)
         return 2
 
-    sudo_user = os.environ.get("SUDO_USER", "")
+    sudo_user = _resolve_sudo_user()
     repo_root = Path(
         os.environ.get("CATALYST_JOB_REPO", "/opt/automation/catalyst_job_scheduler")
     )
@@ -138,7 +165,7 @@ def main(argv: List[str]) -> int:
         result = dispatch(verb, args, sudo_user=sudo_user, ctx=ctx)
     except (
         HelperError,
-        credential.CredentialDecryptError,
+        vault_credential.CredentialDecryptError,
         cc_registry.RegistryError,
     ) as exc:
         print(f"error: {exc}", file=sys.stderr)

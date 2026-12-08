@@ -1,24 +1,29 @@
-"""The Catalyst Center instance registry (docs/adr/0007) - a small,
-non-secret, git-tracked record of every Catalyst Center instance this
-tool knows about: its base URL, the master service account's username,
-a CA bundle for TLS verification, and which systemd-creds-encrypted
-file holds that instance's password (helper/credential.py's own sole
-decrypt call site, one file per instance now - ADR-0006 Decision item 1
-always said "per instance", the code just never had a way to express
-more than one file until this module existed).
+"""The Catalyst Center instance registry (docs/adr/0007, reshaped by
+docs/adr/0008) - a small, non-secret, git-tracked record of every
+Catalyst Center instance this tool knows about: just its base URL.
 
-Deliberately the ONLY place a Catalyst Center base URL or username can
-come from. `schema/models.py`'s `JobRequest.catalyst_center` carries
-just the instance KEY - never a URL, never a username - so nothing an
-operator-shaped request supplies can redirect the master credential at
-a host of the caller's own choosing. `dispatch.py` resolves the key
-against this registry once, before any live call; `cc_client.py`'s
-real M4 implementation receives an already-resolved
-`CatalystCenterInstance`, never a bare string it would have to look up
-itself.
+`username` moved out of this file in ADR-0008, to sit alongside
+`password` in the same ansible-vault-encrypted entry
+(`helper/vault_credential.py`) instead of splitting an auth pair across
+two independently-provisioned files - ADR-0007's own "Alternatives
+considered" named that split's username/password drift risk as an
+accepted trade-off; keeping both halves of one credential in one place
+removes it rather than accepting it. TLS verification (the enterprise
+CA bundle path, and whether verification is even on yet) is a single
+fixed policy shared by every instance, not a per-instance field either
+- see `helper/tls_policy.py`.
 
-Still no password here, ever - that stays the one thing in
-`credential_file`, decrypted only by `helper/credential.py`.
+Deliberately the ONLY place a Catalyst Center base URL can come from.
+`schema/models.py`'s `JobRequest.catalyst_center` carries just the
+instance KEY - never a URL - so nothing an operator-shaped request
+supplies can redirect the master credential at a host of the caller's
+own choosing. `dispatch.py` resolves the key against this registry
+once, before any live call; `cc_client.py`'s real M4 implementation
+receives an already-resolved `CatalystCenterInstance`, never a bare
+string it would have to look up itself. The SAME key is also what
+`helper/vault_credential.py` looks up in the credential file - resolve
+the registry first, then use the resolved `key` (never the raw,
+caller-supplied string) for that second lookup.
 """
 
 from __future__ import annotations
@@ -43,17 +48,16 @@ class CatalystCenterInstance:
     """One registry entry, resolved. `key` is the same string
     `JobRequest.catalyst_center` carries - kept on the resolved object
     too so a real M4 client's error messages/logging can name the
-    instance without a second lookup.
+    instance without a second lookup, and so it doubles as the key into
+    `helper/vault_credential.py`'s own credential file (username AND
+    password both live there now, ADR-0008).
     """
 
     key: str
     base_url: str
-    username: str
-    ca_bundle: str
-    credential_file: str
 
 
-_REQUIRED_FIELDS = ("base_url", "username", "ca_bundle", "credential_file")
+_REQUIRED_FIELDS = ("base_url",)
 
 
 def load_registry(path: Path) -> Dict[str, CatalystCenterInstance]:

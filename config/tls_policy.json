@@ -1,0 +1,4 @@
+{
+  "ca_bundle": "/etc/ssl/catalyst_job/enterprise-ca.pem",
+  "verify": false
+}

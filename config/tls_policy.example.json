@@ -1,0 +1,5 @@
+{
+  "_comment": "Template only - delete this key in the real config/tls_policy.json; helper/tls_policy.py requires exactly ca_bundle (string) and verify (boolean) and would reject this key too if it were kept. One fixed policy for every Catalyst Center instance (docs/adr/0008) - every real instance is signed by the same enterprise CA, so there is nothing to vary per instance here. 'verify': false is the deliberate, temporary, pre-real-cert state - flip to true only after the enterprise CA's bundle is actually installed at ca_bundle's path AND that CA's cert covers however base_url identifies each instance (an IP literal needs an IP SAN; a hostname needs the cert to cover that hostname) - see docs/adr/0008.",
+  "ca_bundle": "/etc/ssl/catalyst_job/enterprise-ca.pem",
+  "verify": false
+}
