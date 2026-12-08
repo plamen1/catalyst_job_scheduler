@@ -122,8 +122,18 @@ def build_context(verb: str, *, repo_root: Path, registry_path: Path) -> HelperC
     # Still overridable, for tests and for a deployment layout that
     # genuinely differs.
     venv_bin = repo_root / ".venv" / "bin"
+    # docs/adr/0012 - this tool's own dedicated vault-pass, a randomly-
+    # generated key unique to this tool, NOT automation-design's shared
+    # /etc/automation-vault/vault-pass (ADR-0005, never actually
+    # migrated to on the real host anyway, and superseded for this
+    # tool's own purposes regardless - a compromise of this one file
+    # now exposes only this tool's own credential, never any other
+    # project's).
     vault_pass_path = Path(
-        os.environ.get("CATALYST_JOB_VAULT_PASS", "/etc/automation-vault/vault-pass")
+        os.environ.get(
+            "CATALYST_JOB_VAULT_PASS",
+            "/etc/catalyst-center-automation-svc/.vault_pass",
+        )
     )
     cc_credentials_path = Path(
         os.environ.get(

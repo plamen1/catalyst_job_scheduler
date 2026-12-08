@@ -195,8 +195,9 @@ OPERATOR_GROUP="${CATALYST_JOB_SCHEDULER_OPERATOR_GROUP:-netauto-operators}"
 # unattended write to var/: claims/, audit_log.jsonl) runs directly as
 # gnoc-service now, no sudo at all, since ADR-0008 retired the one
 # reason it ever needed root (systemd-creds decrypt needing it - the
-# credential is ansible-vault-encrypted now, needing only vault-readers
-# membership, not root). root still writes var/ too, during arm (job
+# credential is ansible-vault-encrypted now, needing only
+# `catalyst-job-vault` membership, docs/adr/0012, not root). root still
+# writes var/ too, during arm (job
 # store + armed audit event) - that stays fine unchanged: root ignores
 # ownership entirely, so a root-owned write lands in a gnoc-service-
 # owned, setgid directory (below) without any special-casing here.
@@ -213,10 +214,11 @@ REPO_NAME="catalyst_job_scheduler"
 # git-tracked, ansible-vault-encrypted file INSIDE the checkout
 # (config/catalyst_center_credentials.yml, caught by the generic
 # chmod/chown loop below like any other tracked file), and the vault
-# PASSWORD that decrypts it is automation-design's existing shared
-# /etc/automation-vault/vault-pass (ADR-0005) - read directly by
-# whichever account is `vault-readers` (netauto-svc, gnoc-service),
-# never copied or symlinked into this tool's own tree at all.
+# PASSWORD that decrypts it is this tool's own dedicated
+# /etc/catalyst-center-automation-svc/.vault_pass (docs/adr/0012) -
+# read directly by whichever account is `catalyst-job-vault`
+# (netauto-svc, gnoc-service), never copied or symlinked into this
+# tool's own tree at all.
 SHARED_PATHS="var"
 
 LIVE_LINK="$BASE_DIR/$REPO_NAME"

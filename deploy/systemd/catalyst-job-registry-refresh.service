@@ -21,7 +21,9 @@ Environment=CATALYST_JOB_NETBOX_INVENTORY=/opt/automation/catalyst_job_scheduler
 Environment=CATALYST_JOB_NETBOX_AUTH=/opt/automation/catalyst_job_scheduler/authentication/netbox_auth.yml
 Environment=CATALYST_JOB_ANSIBLE_COLLECTIONS=/opt/automation/catalyst_job_scheduler/.ansible/collections
 # CATALYST_JOB_VAULT_PASS deliberately NOT set - helper/cli.py's own
-# default (automation-design's shared /etc/automation-vault/vault-pass,
-# ADR-0005) is already correct for every real deployment; only a test
-# override would ever need this set explicitly.
+# default (this tool's own dedicated /etc/catalyst-center-automation-svc/
+# .vault_pass, docs/adr/0012) is already correct for every real
+# deployment; only a test override would ever need this set
+# explicitly. This unit runs as root anyway, so group membership in
+# catalyst-job-vault is moot for it either way.
 ExecStart=/opt/automation/catalyst_job_scheduler/bin/catalyst-job-helper refresh-registry

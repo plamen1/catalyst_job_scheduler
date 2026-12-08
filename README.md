@@ -93,16 +93,16 @@ Ansible dependency.
   - `gnoc-service` — this tool's own dedicated execution identity
     (`docs/adr/0003`), created by `scripts/provision-accounts.sh`. No
     login shell, no home directory. Runs `fire` **directly, no
-    `sudo`** (`docs/adr/0008`) — it's a `vault-readers` member and
-    decrypts its own credential the same way `netbox-automation-svc`
-    does.
+    `sudo`** (`docs/adr/0008`) — it's a member of `catalyst-job-vault`,
+    this tool's own dedicated group (`docs/adr/0012`), and decrypts its
+    own credential directly.
   - `netauto-svc` — netauto's own existing shared account (bootstrapped
     once per host by that repo's own `deploy/README.md`, not by
     anything here) — confirmed present, not created, by
     `scripts/provision-accounts.sh`. Runs `list-catalyst-centers`/
     `list-templates`/`preview`/`status` **directly, no `sudo`**
-    (`docs/adr/0008`) — already a `vault-readers` member
-    (automation-design `ADR-0005`).
+    (`docs/adr/0008`) — also added to `catalyst-job-vault`
+    (`docs/adr/0012`).
   - **root** — mediates only `arm`/`stop` now (`deploy/sudoers.d/netauto-svc`,
     narrowed in `docs/adr/0008`) — writing/removing this job's systemd
     unit files, ADR-0003's own privilege boundary, unrelated to
@@ -114,11 +114,14 @@ Ansible dependency.
   2026-12-08 (`docs/adr/0008`). **Both USERNAME and PASSWORD** live
   together in one ansible-vault-encrypted, git-tracked file,
   `config/catalyst_center_credentials.yml`, keyed by instance — the
-  same pattern `aws_prefix_update`/`netbox` already use for their own
-  device/API credentials, decrypted with automation-design's existing
-  shared `/etc/automation-vault/vault-pass`
-  ([ADR-0005](https://github.com/plamen1/automation-design/blob/main/docs/adr/0005-shared-vault-password-file.md)) —
-  no `systemd-creds` anywhere in this tool anymore. See
+  same ansible-vault pattern `aws_prefix_update`/`netbox` already use
+  for their own device/API credentials, decrypted with this tool's
+  own dedicated, randomly-generated vault-pass
+  (`/etc/catalyst-center-automation-svc/.vault_pass`, `docs/adr/0012` —
+  not automation-design's shared `vault-readers`/
+  `/etc/automation-vault/vault-pass` design, which turned out to never
+  have actually been migrated to on the real host) — no `systemd-creds`
+  anywhere in this tool anymore. See
   `config/catalyst_center_credentials.example.yml` for the shape and
   how to create the real file. The BASE URL for the same instance is
   **not** secret, and lives separately in the git-tracked
@@ -233,10 +236,11 @@ the same shape as `fire`'s own unit, for the same reason (writing
 
 ### Service / deploy (M7 — not yet run on any real host)
 
-Requires automation-design's own shared vault-password bootstrap
-(`/etc/automation-vault/vault-pass`, the `vault-readers` group — doc 14
-§14.9 step 2) to already exist on the host; this tool only joins that
-group, it doesn't create it.
+Unlike every sibling tool, this one does **not** depend on
+automation-design's shared vault-password bootstrap at all —
+`docs/adr/0012` (2026-12-08) gives this tool its own dedicated,
+randomly-generated vault-pass instead, created by step 2 below, not a
+fleet-wide prerequisite.
 
 **This repo has never been tagged.** `scripts/deploy.sh` clones a
 specific git *tag*, completely independent of any local working-
@@ -244,21 +248,21 @@ directory edits — every config/credential change below has to be
 **committed, pushed, and included in a tag** before `deploy.sh` can
 pick it up; editing a file locally and running `deploy.sh` does
 nothing by itself. If no tag exists yet, cut the first one after step
-2 below (`git tag v0.1.0 && git push origin v0.1.0`, or whatever this
+1 below (`git tag v0.1.0 && git push origin v0.1.0`, or whatever this
 program's own tagging convention is).
 
-One-time, in this order. Steps 1–2 just need a checkout with push
-access and the vault password file readable (doesn't have to be the
-VM itself, as long as whoever pushes isn't the operator-tier group);
-steps 3 onward are on the automation VM, as root:
+One-time, in this order. Step 1 just needs a checkout with push
+access; steps 2 onward are on the automation VM, as root (step 3
+specifically needs step 2's vault-pass file to already exist, so don't
+reorder them):
 
-**1. Fill in the real, non-secret config** — commit all of these
-   together, then push. `config/catalyst_centers.json` itself needs NO
-   manual edit here — it ships as `{}` and that's correct as-is; its
-   `base_url` entries are pulled and composed automatically from
-   NetBox by `refresh-registry` (step 5), never hand-typed (ADR-0007/
-   0009 - the whole point of sourcing it from NetBox was to avoid a
-   hand-maintained file going stale):
+**1. Fill in the real, non-secret config** — commit, then push.
+   `config/catalyst_centers.json` itself needs NO manual edit here —
+   it ships as `{}` and that's correct as-is; its `base_url` entries
+   are pulled and composed automatically from NetBox by
+   `refresh-registry` (step 5), never hand-typed (ADR-0007/0009 - the
+   whole point of sourcing it from NetBox was to avoid a hand-
+   maintained file going stale):
 
 ```bash
 # helper/cc_client.py's TEMPLATE_PROJECT_NAME - currently the
@@ -276,10 +280,28 @@ git push origin main
 git tag v0.1.0 && git push origin v0.1.0   # first tag for this repo - adjust the version as appropriate
 ```
 
-**2. Create the two secret files** — whole-file `ansible-vault`-
-   encrypted, same pattern every sibling tool uses. Needs
-   `/etc/automation-vault/vault-pass` readable (it's root-only unless
-   you're already a `vault-readers` member doing this from the VM):
+**2. Accounts, this tool's own dedicated vault-pass, and sudoers, on
+   the VM, as root:**
+
+```bash
+./scripts/provision-accounts.sh
+# - creates gnoc-service
+# - creates the catalyst-job-vault group, adds gnoc-service + netauto-svc to it
+# - creates /etc/catalyst-center-automation-svc/.vault_pass (docs/adr/0012) -
+#   a NEW, randomly-generated master key, unique to this tool only,
+#   if one doesn't already exist (never overwrites an existing one -
+#   rotation is a deliberate, separate operation)
+# - confirms netauto-svc already exists
+
+visudo -cf deploy/sudoers.d/netauto-svc    # ALWAYS validate before installing - arm/stop only now (ADR-0008)
+install -m 0440 -o root -g root deploy/sudoers.d/netauto-svc   /etc/sudoers.d/catalyst-job-netauto-svc
+```
+
+**3. Create the two secret files** — whole-file `ansible-vault`-
+   encrypted against the vault-pass step 2 just created
+   (`/etc/catalyst-center-automation-svc/.vault_pass`), same pattern
+   every sibling tool uses, just with this tool's own key instead of a
+   shared one:
 
 ```bash
 # config/catalyst_center_credentials.yml - username+password per
@@ -291,7 +313,7 @@ git tag v0.1.0 && git push origin v0.1.0   # first tag for this repo - adjust th
 # config/catalyst_center_credentials.example.yml for the shape:
 cp config/catalyst_center_credentials.example.yml config/catalyst_center_credentials.yml
 $EDITOR config/catalyst_center_credentials.yml
-ansible-vault encrypt --vault-password-file /etc/automation-vault/vault-pass \
+ansible-vault encrypt --vault-password-file /etc/catalyst-center-automation-svc/.vault_pass \
     config/catalyst_center_credentials.yml
 
 # authentication/netbox_auth.yml - the read-only NetBox token
@@ -299,7 +321,7 @@ ansible-vault encrypt --vault-password-file /etc/automation-vault/vault-pass \
 # (step 5) - see authentication/netbox_auth.example.yml:
 cp authentication/netbox_auth.example.yml authentication/netbox_auth.yml
 $EDITOR authentication/netbox_auth.yml
-ansible-vault encrypt --vault-password-file /etc/automation-vault/vault-pass \
+ansible-vault encrypt --vault-password-file /etc/catalyst-center-automation-svc/.vault_pass \
     authentication/netbox_auth.yml
 
 git add config/catalyst_center_credentials.yml authentication/netbox_auth.yml
@@ -308,15 +330,7 @@ git push origin main
 git tag v0.1.1 && git push origin v0.1.1   # a second tag, since step 1's tag predates these files
 ```
 
-**3. Accounts and sudoers, on the VM, as root:**
-
-```bash
-./scripts/provision-accounts.sh      # creates gnoc-service, adds it to vault-readers; confirms netauto-svc exists
-visudo -cf deploy/sudoers.d/netauto-svc    # ALWAYS validate before installing - arm/stop only now (ADR-0008)
-install -m 0440 -o root -g root deploy/sudoers.d/netauto-svc   /etc/sudoers.d/catalyst-job-netauto-svc
-```
-
-**4. Deploy the tag that actually has everything from steps 1–2 in it:**
+**4. Deploy the tag that actually has everything from steps 1 and 3 in it:**
 
 ```bash
 sudo CATALYST_JOB_SCHEDULER_REPO_URL=<url> ./scripts/deploy.sh v0.1.1   # clones, builds .venv, installs bin/ wrappers + requirements.yml's collections
@@ -537,6 +551,7 @@ docs/
 - [docs/adr/0009-netbox-sourced-instance-registry-refresh.md](docs/adr/0009-netbox-sourced-instance-registry-refresh.md)
 - [docs/adr/0010-m4-catalyst-center-http-client.md](docs/adr/0010-m4-catalyst-center-http-client.md)
 - [docs/adr/0011-template-tag-required-single-device-hardcode.md](docs/adr/0011-template-tag-required-single-device-hardcode.md)
+- [docs/adr/0012-dedicated-vault-pass-not-shared.md](docs/adr/0012-dedicated-vault-pass-not-shared.md)
 - [docs/ROADMAP.md](docs/ROADMAP.md) — maturity tracked against
   [doc 10](https://github.com/plamen1/automation-design/blob/main/docs/10-implementation-roadmap.md)'s
   T1–T5 checkboxes.

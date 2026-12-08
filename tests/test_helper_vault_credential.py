@@ -27,7 +27,7 @@ def test_decrypt_returns_username_and_password_for_known_key(monkeypatch):
         ),
     )
     username, password = vault_credential.decrypt_instance_credential(
-        Path("/etc/automation-vault/vault-pass"),
+        Path("/etc/catalyst-center-automation-svc/.vault_pass"),
         Path("/opt/x/config/catalyst_center_credentials.yml"),
         "dc-east",
     )
@@ -45,7 +45,7 @@ def test_decrypt_raises_on_unknown_key(monkeypatch):
     )
     with pytest.raises(vault_credential.CredentialDecryptError, match="dc-west"):
         vault_credential.decrypt_instance_credential(
-            Path("/etc/automation-vault/vault-pass"),
+            Path("/etc/catalyst-center-automation-svc/.vault_pass"),
             Path("/opt/x/config/catalyst_center_credentials.yml"),
             "dc-west",
         )
@@ -61,7 +61,7 @@ def test_decrypt_raises_on_entry_missing_password(monkeypatch):
         vault_credential.CredentialDecryptError, match="missing username/password"
     ):
         vault_credential.decrypt_instance_credential(
-            Path("/etc/automation-vault/vault-pass"),
+            Path("/etc/catalyst-center-automation-svc/.vault_pass"),
             Path("/opt/x/config/catalyst_center_credentials.yml"),
             "dc-east",
         )
@@ -73,7 +73,7 @@ def test_decrypt_raises_on_non_yaml_output(monkeypatch):
     )
     with pytest.raises(vault_credential.CredentialDecryptError):
         vault_credential.decrypt_instance_credential(
-            Path("/etc/automation-vault/vault-pass"),
+            Path("/etc/catalyst-center-automation-svc/.vault_pass"),
             Path("/opt/x/config/catalyst_center_credentials.yml"),
             "dc-east",
         )
@@ -89,7 +89,7 @@ def test_decrypt_raises_on_nonzero_exit(monkeypatch):
         vault_credential.CredentialDecryptError, match="wrong vault password"
     ):
         vault_credential.decrypt_instance_credential(
-            Path("/etc/automation-vault/vault-pass"),
+            Path("/etc/catalyst-center-automation-svc/.vault_pass"),
             Path("/opt/x/config/catalyst_center_credentials.yml"),
             "dc-east",
         )
@@ -102,7 +102,7 @@ def test_decrypt_raises_clear_error_when_binary_missing(monkeypatch):
     monkeypatch.setattr(vault_credential.subprocess, "run", fake_run)
     with pytest.raises(vault_credential.CredentialDecryptError, match="not found"):
         vault_credential.decrypt_instance_credential(
-            Path("/etc/automation-vault/vault-pass"),
+            Path("/etc/catalyst-center-automation-svc/.vault_pass"),
             Path("/opt/x/config/catalyst_center_credentials.yml"),
             "dc-east",
         )

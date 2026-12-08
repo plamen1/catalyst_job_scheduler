@@ -462,6 +462,46 @@ merged with tests and this file updated:
       (`"CHANGE-ME-ONCE-PROJECT-EXISTS"`) until the real project exists
       and its exact name is confirmed. 1 new test (244 total, up from
       243).
+
+      **2026-12-08, same day - a dedicated vault-pass, not the shared
+      one.** While walking the README's own deploy steps, the tool
+      owner found `/etc/automation-vault/vault-pass` doesn't exist on
+      the real host - automation-design's own ADR-0005 (2026-11-26)
+      designed that shared path, but its real-host migration was
+      never actually run; the host still has three separate original
+      per-account vault-password copies. Rather than finally running
+      that migration, the tool owner reconsidered the shape entirely:
+      "I want to move away from symlink instead create a different
+      vault-pass file for each service... each file will have a
+      different master key... if 1 file is compromised it will expose
+      only a limited set of creds." Resolved with
+      [ADR-0012](adr/0012-dedicated-vault-pass-not-shared.md) - this
+      tool gets its own `/etc/catalyst-center-automation-svc/.vault_pass`,
+      a randomly-generated key (`openssl rand`, never a human-typed
+      password) unique to this tool alone, gated by a new
+      `catalyst-job-vault` group (not `vault-readers`) with exactly
+      `gnoc-service`/`netauto-svc` as members. This is the "one vault
+      ID per secret class" alternative automation-design's own
+      ADR-0005 had already named and explicitly deferred - that
+      deferral's own condition ("revisit if the goal ever shifts from
+      fewer rotation steps to stop one account's password unlocking
+      secrets it doesn't need") is exactly what happened here.
+      `scripts/provision-accounts.sh` now creates the group/directory/
+      key itself instead of joining a pre-existing shared one;
+      `helper/cli.py`'s `CATALYST_JOB_VAULT_PASS` default changed to
+      match. README's own Service/deploy walkthrough reordered - the
+      vault-pass now has to exist (step 2) before the two secret files
+      can be encrypted against it (step 3), where it previously
+      assumed a fleet-wide prerequisite that, in practice, was never
+      actually there. 1 new test (245 total, up from 244).
+      **Deliberately NOT done here**: extending this same per-service-
+      key model to `netbox`/`aws_prefix_update`/`obj_fw_block`/
+      `netauto-svc`'s other vault files - `netauto-svc` decrypts vault
+      files for every Ansible tool it dispatches, and doc 14 §14.4's
+      launcher hardcodes a single `ANSIBLE_VAULT_PASSWORD_FILE`, so
+      that would need its own cross-repo design (which files, which
+      accounts, `ansible-vault`'s own vault-ID support) before any
+      sibling repo's instructions are touched - not guessed at here.
 - [ ] **M5 — missed-job sweep + notifier.** Every Webex/syslog message
       includes `requester` (tool-owner-confirmed 2026-12-03 — tracked as
       a test assertion once the notifier exists).
@@ -833,13 +873,13 @@ this stage — left as a stub per doc 10 §10.4.
       from the stubbed shape, or it will need rewriting anyway.
 - [ ] `docs/demo-scenarios.md` — not started.
 - [x] ADR for every foundational/guardrail decision — see `docs/adr/`
-      (eleven as of 2026-12-08: no approval gate, no catch-up firing,
+      (twelve as of 2026-12-08: no approval gate, no catch-up firing,
       initial job/account/HA scoping, recurring jobs + template-owned
       switches, recurring-only v1, authentication architecture,
       Catalyst Center instance registry, vault-backed credentials +
       privilege split, NetBox-sourced registry refresh, M4's HTTP
-      client, template-tag device resolution) — all written before any
-      code that depends on them.
+      client, template-tag device resolution, dedicated (not shared)
+      vault-pass) — all written before any code that depends on them.
 
 ## Version-control tasks
 

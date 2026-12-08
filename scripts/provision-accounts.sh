@@ -47,7 +47,7 @@ if id gnoc-service >/dev/null 2>&1; then
 else
   # --system: no password aging, UID from the system range. --no-create-home:
   # gnoc-service decrypts its own credential directly now (docs/adr/0008 -
-  # it reads automation-design's shared /etc/automation-vault/vault-pass,
+  # it reads this tool's own dedicated vault-pass file (docs/adr/0012),
   # and this tool's own git-tracked config/catalyst_center_credentials.yml,
   # neither of which is HOME-relative) and runs `fire` directly, with no
   # sudo/root crossing at all - only arm/stop still cross into root, and
@@ -67,22 +67,53 @@ fi
 # docs/adr/0003: its only purpose is tagging "this ran as a GNOC job"
 # in the audit trail. Group membership beyond that would grant
 # capabilities this account has no business holding.
-echo "==> Adding gnoc-service to vault-readers (docs/adr/0008)"
-echo "    This lets gnoc-service decrypt automation-design's shared"
-echo "    /etc/automation-vault/vault-pass directly - the SAME capability"
-echo "    netauto-svc/netbox-automation-svc/aws-prefix-svc already have"
-echo "    (ADR-0005), extended to a fourth account, not a new category of"
-echo "    access. See automation-design doc 14 §14.11."
-if ! getent group vault-readers >/dev/null 2>&1; then
-  echo "    MISSING group: vault-readers - run automation-design's own" >&2
-  echo "    doc 14 §14.9 step 2 bootstrap first (creates /etc/automation-vault" >&2
-  echo "    and this group) before re-running this script." >&2
-  exit 1
-fi
-usermod -aG vault-readers gnoc-service
 
-echo "==> Done. gnoc-service exists, netauto's own accounts confirmed present."
-echo "    Next: create config/catalyst_centers.json + config/catalyst_center_credentials.yml"
+# docs/adr/0012 - this tool's own DEDICATED vault-pass, a randomly-
+# generated key unique to this tool alone - supersedes ADR-0008's
+# "join the shared vault-readers group" design, which was never
+# actually migrated to on the real host (automation-design's own
+# ADR-0005 shared-password file doesn't exist here either). Moving to
+# a per-service key, not just a per-service copy of one shared value,
+# means a compromise of THIS file exposes only this tool's own
+# credential - not every other tool's, and not vice versa. A new
+# group, not vault-readers, is the gate: exactly the two accounts that
+# decrypt this tool's own credential (netauto-svc for creation-time
+# lookups, gnoc-service for fire), nothing shared with any other tool.
+echo "==> Creating this tool's own dedicated vault-pass (docs/adr/0012)"
+VAULT_DIR="/etc/catalyst-center-automation-svc"
+VAULT_PASS_PATH="$VAULT_DIR/.vault_pass"
+
+if ! getent group catalyst-job-vault >/dev/null 2>&1; then
+  groupadd --system catalyst-job-vault
+  echo "    created group catalyst-job-vault"
+else
+  echo "    group catalyst-job-vault already exists"
+fi
+usermod -aG catalyst-job-vault gnoc-service
+usermod -aG catalyst-job-vault netauto-svc
+
+if [ -e "$VAULT_PASS_PATH" ]; then
+  echo "    $VAULT_PASS_PATH already exists - leaving it as-is (this is a"
+  echo "    rotation decision, not something this script does automatically)"
+else
+  mkdir -p "$VAULT_DIR"
+  # Randomly generated, never a human-typed password (docs/adr/0012) -
+  # a restrictive umask for the brief window before chmod below sets
+  # the final, explicit mode, so the key is never world/group-readable
+  # even transiently.
+  ( umask 077 && openssl rand -base64 48 > "$VAULT_PASS_PATH" )
+  echo "    created $VAULT_PASS_PATH - a NEW, randomly-generated master key,"
+  echo "    unique to this tool, shared with no other project on this host"
+fi
+chown root:catalyst-job-vault "$VAULT_DIR"
+chmod 0750 "$VAULT_DIR"
+chown root:catalyst-job-vault "$VAULT_PASS_PATH"
+chmod 0640 "$VAULT_PASS_PATH"
+
+echo "==> Done. gnoc-service exists, netauto's own accounts confirmed present,"
+echo "    this tool's own vault-pass is in place."
+echo "    Next: ansible-vault encrypt config/catalyst_center_credentials.yml"
+echo "    and authentication/netbox_auth.yml against $VAULT_PASS_PATH"
 echo "    (see README.md's Service/deploy section), then install"
 echo "    deploy/sudoers.d/netauto-svc (arm/stop only, docs/adr/0008 - gnoc-service"
 echo "    needs no sudoers file at all anymore)."

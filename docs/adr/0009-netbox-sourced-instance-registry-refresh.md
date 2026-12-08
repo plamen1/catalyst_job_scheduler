@@ -6,7 +6,12 @@
   and [ADR-0008](0008-vault-backed-credentials-and-privilege-split-execution.md)
   Decision item 8 (NetBox as the registry's source of truth, deferred
   there) — their bodies are left as the original record; only status
-  lines point here.
+  lines point here. **Same day:**
+  [ADR-0012](0012-dedicated-vault-pass-not-shared.md) replaces the
+  shared `/etc/automation-vault/vault-pass` this ADR's own
+  `authentication/netbox_auth.yml` decrypt assumed with this tool's
+  own dedicated, randomly-generated key - no change to this ADR's own
+  Decision, just where the password that unlocks the token comes from.
 - **Date:** 2026-12-08.
 - **Owner:** see README.md's own Owner section (TODO once assigned).
 

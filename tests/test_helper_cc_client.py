@@ -43,7 +43,7 @@ def client(monkeypatch):
     )
     monkeypatch.setattr(tls_policy, "load_tls_policy", lambda path: _POLICY_VERIFY_ON)
     return RequestsCatalystCenterClient(
-        vault_pass_path=Path("/etc/automation-vault/vault-pass"),
+        vault_pass_path=Path("/etc/catalyst-center-automation-svc/.vault_pass"),
         credentials_path=Path("/opt/x/config/catalyst_center_credentials.yml"),
         tls_policy_path=Path("/opt/x/config/tls_policy.json"),
         template_project_name=TEST_PROJECT,

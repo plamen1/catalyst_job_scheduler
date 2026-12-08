@@ -10,10 +10,11 @@ docs/ROADMAP.md's M6 entry), never `SETENV` (same reasoning as
 automation-design doc 14 §14.4's own launcher). Every other verb
 (`list-catalyst-centers`/`list-templates`/`preview`/`status`) needs no
 root at all now that credential decrypt no longer does (`netauto-svc`
-is already a `vault-readers` member, ADR-0005) - this process invokes
-the helper directly, with no `sudo` anywhere in that call, which also
-means `$SUDO_USER` is never reset away from whatever this process's
-own environment already carries.
+is a member of `catalyst-job-vault`, this tool's own dedicated group,
+docs/adr/0012) - this process invokes the helper directly, with no
+`sudo` anywhere in that call, which also means `$SUDO_USER` is never
+reset away from whatever this process's own environment already
+carries.
 
 Not wired to a real installed path anywhere yet - no sudoers file, no
 real `/opt/automation/catalyst_job_scheduler` checkout. `netauto`'s own
