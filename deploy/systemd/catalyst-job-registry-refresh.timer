@@ -1,0 +1,20 @@
+# docs/adr/0009 - periodic root-run refresh of config/catalyst_centers.json
+# from NetBox. Daily, not continuous - this is a slow-changing
+# inventory (device additions/renames in NetBox), not something
+# arm/fire need fresh to the minute; a stale-by-a-day base_url is
+# caught the moment it's actually wrong (ADR-0007's configuration_error
+# path at fire time), not silently acted on.
+#
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now catalyst-job-registry-refresh.timer
+#
+[Unit]
+Description=catalyst_job_scheduler - refresh config/catalyst_centers.json from NetBox
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+Persistent=true
+RandomizedDelaySec=900
+
+[Install]
+WantedBy=timers.target

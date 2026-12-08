@@ -1,0 +1,18 @@
+---
+# Galaxy collections requirements - a new category for this tool
+# (docs/adr/0009), scoped to exactly one collection: the `nb_inventory`
+# plugin `inventories/production/netbox_catalyst_centers.yml` needs for
+# `refresh-registry`. Every other verb in this tool still has no
+# Ansible dependency at all (ADR-0003/0006/M7) - this does not reverse
+# that, it adds one deliberate, bounded exception.
+#
+# Install into THIS tool's own collections dir, never netauto's shared
+# one (doc 11 §11.2 step 7's per-project isolation):
+#   ansible-galaxy collection install -r requirements.yml -p .ansible/collections
+#
+# Version floor not yet confirmed against a real run - same "verify
+# empirically" caveat this project already applies to the Catalyst
+# Center API/collection versions in docs/ROADMAP.md's T1 entry.
+collections:
+  - name: netbox.netbox
+    version: ">=3.0.0"

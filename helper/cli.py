@@ -30,6 +30,7 @@ docs/ROADMAP.md's M3 entry):
   <helper> list-templates --request '{"catalyst_center": "..."}'
   <helper> preview --request '{"catalyst_center": "...", "template_id": "..."}'
   <helper> arm --request '{"catalyst_center": "...", ...}'   (full JobRequest, minus requester) - via sudo
+  <helper> refresh-registry            - root-run, own timer (docs/adr/0009), no sudo needed (already root)
 
 Not wired to a real, deployed path anywhere yet - no sudoers file, no
 real ansible-vault-encrypted credential file, no real Catalyst Center
@@ -45,12 +46,12 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
-from helper import cc_registry, vault_credential
+from helper import cc_registry, netbox_registry, vault_credential
 from helper.cc_client import NotImplementedCatalystCenterClient
 from helper.dispatch import HelperContext, HelperError, dispatch
 
 _POSITIONAL_JOB_ID_VERBS = ("fire", "stop")
-_NO_ARGS_VERBS = ("list-catalyst-centers",)
+_NO_ARGS_VERBS = ("list-catalyst-centers", "refresh-registry")
 _STATUS_VERB = "status"
 
 
@@ -93,6 +94,8 @@ def parse_argv(argv: List[str]) -> Tuple[str, Dict[str, Any]]:
 # Verbs that touch a catalyst_center at all - "stop" is pure audit-log/
 # bookkeeping and never needs the registry; building its context should
 # not fail just because the registry file is missing or malformed.
+# "refresh-registry" needs it too (docs/adr/0009) - it diffs the
+# existing registry against what NetBox returns before overwriting it.
 _NEEDS_REGISTRY = (
     "list-catalyst-centers",
     "list-templates",
@@ -100,6 +103,7 @@ _NEEDS_REGISTRY = (
     "arm",
     "fire",
     "status",
+    "refresh-registry",
 )
 
 
@@ -114,6 +118,15 @@ def build_context(verb: str, *, repo_root: Path, registry_path: Path) -> HelperC
     )
     cc_client = NotImplementedCatalystCenterClient()
 
+    # docs/adr/0009 - only "refresh-registry" uses any of these; every
+    # other verb gets None/the no-op default and never looks at them.
+    # Unset env vars leave the None default, so a deployment that never
+    # configures refresh-registry gets a clean HelperError (dispatch.py's
+    # own check) instead of a guessed, likely-wrong path.
+    netbox_inventory_env = os.environ.get("CATALYST_JOB_NETBOX_INVENTORY")
+    netbox_auth_env = os.environ.get("CATALYST_JOB_NETBOX_AUTH")
+    ansible_collections_env = os.environ.get("CATALYST_JOB_ANSIBLE_COLLECTIONS")
+
     return HelperContext(
         jobs_dir=repo_root / "var" / "jobs",
         audit_log_path=repo_root / "var" / "audit_log.jsonl",
@@ -122,6 +135,27 @@ def build_context(verb: str, *, repo_root: Path, registry_path: Path) -> HelperC
         helper_path=str(repo_root / "bin" / "catalyst-job-helper"),
         cc_client=cc_client,
         registry=registry,
+        registry_path=registry_path,
+        netbox_inventory_path=(
+            Path(netbox_inventory_env) if netbox_inventory_env else None
+        ),
+        netbox_auth_path=Path(netbox_auth_env) if netbox_auth_env else None,
+        ansible_collections_path=(
+            Path(ansible_collections_env) if ansible_collections_env else None
+        ),
+        # docs/adr/0009 - automation-design's existing shared vault-pass
+        # (ADR-0005), the same fixed, fleet-wide path every other
+        # vault-readers consumer already reads - unlike the netbox-
+        # specific paths above, this one has a real, always-correct
+        # default rather than staying None.
+        netbox_vault_pass_path=Path(
+            os.environ.get(
+                "CATALYST_JOB_VAULT_PASS", "/etc/automation-vault/vault-pass"
+            )
+        ),
+        ansible_inventory_bin=os.environ.get(
+            "CATALYST_JOB_ANSIBLE_INVENTORY_BIN", "ansible-inventory"
+        ),
     )
 
 

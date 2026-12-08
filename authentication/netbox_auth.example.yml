@@ -1,0 +1,20 @@
+# Template only, shown PLAINTEXT - the real authentication/netbox_auth.yml
+# must never be committed unencrypted. Same name/location convention
+# `netbox`'s own repo already uses for the identical token (see that
+# repo's README "Requirements" section) - this file is passed as
+# Ansible extra-vars to `ansible-inventory` (docs/adr/0009), exactly
+# the way `netbox`'s own SiteScheduleRevise.yml already resolves the
+# same token on a real host (`-e "@authentication/netbox_auth.yml"`),
+# not via group_vars/host_vars placement - copying a mechanism already
+# proven on a real host, not inventing a new one.
+#
+# To create the real file:
+#   cp authentication/netbox_auth.example.yml authentication/netbox_auth.yml
+#   $EDITOR authentication/netbox_auth.yml   # fill in the real read-only token
+#   ansible-vault encrypt --vault-password-file /etc/automation-vault/vault-pass \
+#       authentication/netbox_auth.yml
+#   git add authentication/netbox_auth.yml && git commit
+#
+# Read-only token (netbox_corp_api_read_token), never the write-capable
+# one - this tool only ever reads NetBox, never writes to it.
+netbox_corp_api_read_token: CHANGE-ME

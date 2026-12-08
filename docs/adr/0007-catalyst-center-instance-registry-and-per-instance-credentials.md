@@ -9,6 +9,11 @@
   `username`+`password` both moved into one ansible-vault-encrypted
   file, replacing `systemd-creds` entirely. This body is left as the
   original record; read ADR-0008 for what actually holds today.
+  Decision item 1's other half (how the registry file is *populated*)
+  is further narrowed by
+  [ADR-0009](0009-netbox-sourced-instance-registry-refresh.md) -
+  `config/catalyst_centers.json` now refreshes from NetBox via a
+  dedicated `refresh-registry` verb, not hand-editing alone.
 - **Date:** 2026-12-07.
 - **Owner:** see README.md's own Owner section (TODO once assigned).
 

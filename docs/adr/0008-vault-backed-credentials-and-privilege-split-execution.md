@@ -6,7 +6,11 @@
   [ADR-0007](0007-catalyst-center-instance-registry-and-per-instance-credentials.md)
   Decision items 1 and 3 — their bodies are left as the original record
   per automation-design doc 06 §6.2/§6.3's decision/finding split; only
-  status lines point here.
+  status lines point here. **Same day:** Decision item 8 (NetBox
+  ingestion, deferred here pending the tool owner's own inventory file)
+  built out as
+  [ADR-0009](0009-netbox-sourced-instance-registry-refresh.md) once
+  that file landed.
 - **Date:** 2026-12-08.
 - **Owner:** see README.md's own Owner section (TODO once assigned).
 

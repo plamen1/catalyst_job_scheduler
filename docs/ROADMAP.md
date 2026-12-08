@@ -300,6 +300,44 @@ merged with tests and this file updated:
       principle (this discussion's own question about `gnoc-service`),
       so the next tool doesn't re-derive it. 16 new/changed tests (201
       total, up from 185). `black`/`mypy`/`bandit` clean.
+
+      **2026-12-08, same day, ADR-0009 - NetBox ingestion built out.**
+      The tool owner's own NetBox inventory file landed
+      (`inventories/production/netbox_catalyst_centers.yml`, a real
+      `netbox.netbox.nb_inventory` plugin config - devices with role
+      `net-catalyst-center`, `base_url` from NetBox custom field
+      `cf_field_base_url`), followed by a fix swapping its token from
+      the write-capable `netbox_corp_api_token` to the dedicated
+      read-only `netbox_corp_api_read_token`. Asked directly whether to
+      consume the real plugin or reimplement its filters as a plain
+      `requests` call (matching `netbox`'s own `netbox_site_client.py`
+      precedent, which stays Ansible-free even inside an Ansible-native
+      tool): tool owner's direction - "leave the plugin as is it's not
+      going to hurt anybody." Resolved with
+      [ADR-0009](adr/0009-netbox-sourced-instance-registry-refresh.md):
+      a new `helper/netbox_registry.py` shells out to
+      `ansible-inventory --list` against that exact file, passing the
+      vault-encrypted `authentication/netbox_auth.yml` as extra-vars
+      (`-e "@..."`) - the same mechanism `netbox`'s own
+      `netbox-site-revise@.service` already proved on a real host for
+      the identical token, found by checking that sibling repo directly
+      rather than guessing group_vars placement would work. A new fixed
+      verb, `refresh-registry` (ADR-0006 item 5's allowlist grows to
+      eight), root-run via its own dedicated daily timer
+      (`deploy/systemd/catalyst-job-registry-refresh.{timer,service}`),
+      never through `netauto`/`sudo` - writes `config/catalyst_centers.json`
+      (needs root; unrelated to credentials, same reasoning as `arm`/
+      `stop`), diffs old vs. new keys, fails loud and writes nothing on
+      any error (missing `base_url`, non-`https://` value, bad vault
+      password, `ansible-inventory` failing outright). This is a
+      deliberate, scoped exception to this tool's "no Ansible role"
+      stance (ADR-0003/0006/M7) - `ansible-core`/`pynetbox`
+      (`requirements.txt`) and the `netbox.netbox` collection
+      (new `requirements.yml`, installed into this tool's own
+      `.ansible/collections`, never netauto's shared one) are now real
+      dependencies, but only for this one verb; every other verb still
+      has none. 17 new/changed tests (218 total, up from 201).
+      `black`/`mypy`/`bandit` clean.
 - [ ] **M5 — missed-job sweep + notifier.** Every Webex/syslog message
       includes `requester` (tool-owner-confirmed 2026-12-03 — tracked as
       a test assertion once the notifier exists).
@@ -652,12 +690,12 @@ this stage — left as a stub per doc 10 §10.4.
       (mandatory) — not started.
 - [ ] `docs/demo-scenarios.md` — not started.
 - [x] ADR for every foundational/guardrail decision — see `docs/adr/`
-      (eight as of 2026-12-08: no approval gate, no catch-up firing,
+      (nine as of 2026-12-08: no approval gate, no catch-up firing,
       initial job/account/HA scoping, recurring jobs + template-owned
       switches, recurring-only v1, authentication architecture,
       Catalyst Center instance registry, vault-backed credentials +
-      privilege split) — all written before any code that depends on
-      them.
+      privilege split, NetBox-sourced registry refresh) — all written
+      before any code that depends on them.
 
 ## Version-control tasks
 
@@ -703,8 +741,12 @@ of 2026-12-02:
   region-scoping the tool owner wanted (ADR-0006) — confirm when the
   first real instance is provisioned. **Narrowed 2026-12-07** (ADR-0007):
   there is now a concrete place to put the answer -
-  `config/catalyst_centers.json`, one entry per instance - just no real
-  entries yet.
+  `config/catalyst_centers.json`, one entry per instance. **Narrowed
+  further 2026-12-08** (ADR-0009): that file now refreshes from NetBox
+  (devices with role `net-catalyst-center`) instead of being hand-
+  maintained - the real instance count is however many such devices
+  exist in NetBox, confirmed the moment `refresh-registry` first runs
+  for real, not yet run on any real host.
 - **Moot as of 2026-12-08** (ADR-0008): whether `systemd-creds`'s
   `--name=` binding adds anything beyond the swap protection one-file-
   per-instance naming already gave informally — `systemd-creds` has no
@@ -723,11 +765,12 @@ of 2026-12-02:
   `base_url` for an already-known key should apply automatically with
   a Webex/audit notice, or wait for an explicit accept - raised while
   scoping ADR-0008, not yet decided.
-- The real NetBox device-role filter's query parameter name for
-  `net-catalyst-center` (`role=`, per the tool owner - not yet
-  cross-checked against this program's own `netbox` repo, whose one
-  existing worked example filters by `status`/`has_primary_ip`, not by
-  role, so there's no internal precedent to confirm it against).
+- **Settled 2026-12-08** (ADR-0009): the real NetBox device-role filter
+  is `role: 'net-catalyst-center'` in `query_filters`, per the tool
+  owner's own committed `inventories/production/netbox_catalyst_centers.yml`
+  - not re-derived, consumed as-is via `ansible-inventory`. Still
+  genuinely unverified in the sense that `refresh-registry` has not
+  actually run against the real NetBox instance yet.
 - The missed-job sweep's own cadence/grace-period length, and how it
   enumerates "expected occurrences" from a recurrence rule in code —
   needs a real executor's typical deploy+poll duration first, not a
