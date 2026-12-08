@@ -852,19 +852,44 @@ of 2026-12-02:
   lookup, so this can't be a live per-call CC API query; it needs its
   own maintained mapping. What maintains that mapping is still open.
   **This is also the one thing blocking `deploy()` itself as of
-  2026-12-08** ([ADR-0010](adr/0010-m4-catalyst-center-http-client.md)) -
-  three candidate sources were raised with the tool owner (a NetBox
-  tag/custom field, reusing `refresh-registry`'s own mechanism; a
-  local mapping file; a new `JobRequest` field, which would reverse
-  ADR-0004) - not yet answered.
+  2026-12-08** ([ADR-0010](adr/0010-m4-catalyst-center-http-client.md)).
+  **Answered, same day, by the tool owner**: devices come from the
+  template's own attached **Network Profile** in Catalyst Center
+  itself (`GET /dna/intent/api/v1/templates/{templateId}/networkProfilesForSites`
+  → that profile's site assignments → devices at those sites) - not
+  NetBox, not a local mapping file, not a new `JobRequest` field.
+  **Caveat, tool-owner-stated**: a Network Profile can be scoped as
+  broadly as a whole floor/site, which would resolve far more devices
+  than this one template should ever target - the tool owner's own
+  plan is to tag the SPECIFIC switches that belong to a given CLI
+  template, so the real device list is "sites under this profile" ∩
+  "devices tagged for this template," not the profile's site
+  assignment alone. **Where that tag lives (Catalyst Center's own
+  device tags vs. NetBox) and its exact name/format are still open**
+  - tool owner is verifying the whole chain directly against the real
+  instance via Postman before handing over further detail; `deploy()`
+  stays unbuilt until then, not guessed around.
 - Whether Catalyst Center's template deploy v2 is genuinely
   asynchronous the way forum reports (not Cisco's official docs)
   describe it - `POST` returning a `taskId`, the real `deploymentId`
   only resolvable via `GET /dna/intent/api/v1/task/{taskId}`, then
-  polling the status endpoint to a terminal state. If confirmed,
-  `_handle_fire` needs a poll loop with a timeout, not a single
-  `deploy()` call followed immediately by `completed` - raised
-  2026-12-08, not yet verified against a real instance.
+  polling the status endpoint to a terminal state. **Tool-owner-
+  confirmed the shape 2026-12-08**, independent of the forum reports -
+  the GUI's own "deploy for NOW" step lands the push in Catalyst
+  Center's own task monitor for immediate execution, matching the
+  async design exactly; `_handle_fire` needs a poll loop with a
+  timeout once `deploy()` is built. Exact response field names (the
+  `taskId`→`deploymentId` extraction specifically) are still
+  unverified against the real instance.
+- `forcePushTemplate` (a real boolean in the deploy v2 request body,
+  confirmed in Cisco's docs and the `cisco.catalystcenter` collection's
+  own schema) is very likely the "ignore compliance baseline mismatch
+  and deploy anyway" option the tool owner describes clicking in the
+  GUI - official docs don't state its exact semantics. Plan: set it
+  `true` unconditionally on every `deploy()` call, since `fire` has no
+  human in the loop to decide per-occurrence (consistent with
+  ADR-0001's no-approval-gate stance) - not yet built, tracked with
+  `deploy()` itself.
 - Whether Catalyst Center supports a template preview — **answered
   2026-12-02**: yes, `PUT .../template-programmer/template/preview`
   exists (see T1's Idempotent-role item). Still open: whether it's
