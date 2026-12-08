@@ -6,22 +6,27 @@
 # netauto-svc is the account every `netauto catalyst_job <action>`
 # call already lands at (automation-design doc 14's own sudo chain,
 # unchanged by this tool - see netauto's own registry.py entry for the
-# catalyst_job domain and its ADR-0001). This grant is the SECOND sudo
-# hop (ADR-0006 item 4) - netauto_bridge/cli.py, running as netauto-svc,
-# re-escalates into bin/catalyst-job-helper to reach anything
-# privileged (systemd-creds decrypt, a live Catalyst Center call,
-# writing a systemd unit file).
+# catalyst_job domain and its ADR-0001).
+#
+# **Narrowed to exactly two verbs (docs/adr/0008)** - `arm`/`stop` are
+# the only ones left that need root at all: writing/removing a systemd
+# unit file (ADR-0003's own privilege boundary), unrelated to
+# credentials. `list-catalyst-centers`/`list-templates`/`preview`/
+# `status` used to be granted here too (ADR-0006/0007 era, when
+# credential decrypt needed root via systemd-creds); ADR-0008 moved the
+# credential to an ansible-vault-encrypted file netauto-svc can already
+# decrypt directly (it's a `vault-readers` member, automation-design
+# ADR-0005), so `netauto_bridge/cli.py` now calls those four verbs
+# directly, with no sudo at all - see that module's own header comment.
 #
 # Deliberately its OWN file, NOT added to netauto's own
 # netauto-operators/netauto-admins sudoers rule - that rule authorizes
 # netauto-launcher with no argument restriction, correct for a human
-# who needs every domain/action. This grant is scoped to exactly the
-# verbs the catalyst_job domain's own action_tags expose (registry.py
-# deliberately excludes "fire" - see that entry's own comment) - a
-# compromise of netauto-svc therefore cannot reach the fire verb
-# through this path at all, only through gnoc-service's own separate
-# grant (deploy/sudoers.d/gnoc-service) and the real systemd unit that
-# triggers it.
+# who needs every domain/action. A compromise of netauto-svc can reach
+# nothing through this grant except arm/stop - it cannot reach `fire`
+# at all (that's gnoc-service's own direct invocation, docs/adr/0008 -
+# no sudoers file needed for it anymore, since fire no longer crosses
+# into root either).
 #
 # Real argument validation lives inside bin/catalyst-job-helper itself
 # (helper/cli.py's parse_argv + helper/dispatch.py's per-verb checks),
@@ -38,9 +43,5 @@
 # needs to cross this boundary from the caller - see
 # bin/catalyst-job-helper's own header for why its defaults already
 # match this deployment without any injected environment.
-netauto-svc ALL=(root) NOPASSWD: /opt/automation/catalyst_job_scheduler/bin/catalyst-job-helper list-catalyst-centers
-netauto-svc ALL=(root) NOPASSWD: /opt/automation/catalyst_job_scheduler/bin/catalyst-job-helper list-templates --request *
-netauto-svc ALL=(root) NOPASSWD: /opt/automation/catalyst_job_scheduler/bin/catalyst-job-helper preview --request *
 netauto-svc ALL=(root) NOPASSWD: /opt/automation/catalyst_job_scheduler/bin/catalyst-job-helper arm --request *
 netauto-svc ALL=(root) NOPASSWD: /opt/automation/catalyst_job_scheduler/bin/catalyst-job-helper stop *
-netauto-svc ALL=(root) NOPASSWD: /opt/automation/catalyst_job_scheduler/bin/catalyst-job-helper status *

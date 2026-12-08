@@ -29,6 +29,8 @@
 # repo's docs/ROADMAP.md). The setup script above exists specifically
 # so this step is never skipped.
 pydantic>=2,<3
+PyYAML>=6,<7
+types-PyYAML>=6,<7
 pytest>=8
 black>=24
 flake8>=7

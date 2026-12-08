@@ -1,6 +1,14 @@
 # ADR-0007: Catalyst Center instance registry — non-secret config split from the per-instance password
 
 - **Status:** Accepted, tool-owner-directed 2026-12-07, pre-M4.
+  **2026-12-08:** Decision items 1 (`ca_bundle`/`credential_file` as
+  per-instance registry fields) and 3 (`systemd-creds`, one file per
+  instance) revised by
+  [ADR-0008](0008-vault-backed-credentials-and-privilege-split-execution.md) -
+  `ca_bundle` became a single fixed policy value, not per-instance;
+  `username`+`password` both moved into one ansible-vault-encrypted
+  file, replacing `systemd-creds` entirely. This body is left as the
+  original record; read ADR-0008 for what actually holds today.
 - **Date:** 2026-12-07.
 - **Owner:** see README.md's own Owner section (TODO once assigned).
 

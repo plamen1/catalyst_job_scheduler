@@ -16,7 +16,7 @@ def test_write_job_units_creates_both_files_with_rendered_content(tmp_path):
         encoding="utf-8"
     )
     assert (
-        "ExecStart=/usr/bin/sudo /opt/x/bin/catalyst-job-helper fire cj-abc123"
+        "ExecStart=/opt/x/bin/catalyst-job-helper fire cj-abc123"
         in service_path.read_text(encoding="utf-8")
     )
 

@@ -52,16 +52,18 @@ def test_render_timer_unit_references_matching_service_unit():
     assert "Persistent=false" in text
 
 
-def test_render_service_unit_runs_as_gnoc_service_via_sudo_helper():
+def test_render_service_unit_runs_as_gnoc_service_directly_no_sudo():
+    # docs/adr/0008 - fire no longer crosses into root at all.
     job_id = "cj-abc123"
     text = render_service_unit(
         job_id, helper_path="/opt/automation/catalyst_job_scheduler/helper"
     )
     assert "User=gnoc-service" in text
+    assert "NoNewPrivileges=true" in text
     assert (
-        "ExecStart=/usr/bin/sudo /opt/automation/catalyst_job_scheduler/helper fire cj-abc123"
-        in text
+        "ExecStart=/opt/automation/catalyst_job_scheduler/helper fire cj-abc123" in text
     )
+    assert "sudo" not in text
 
 
 def test_render_timer_unit_rejects_invalid_job_id():

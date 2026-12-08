@@ -16,8 +16,9 @@ Every method here takes an already-`cc_registry.resolve_instance()`-d
 `CatalystCenterInstance`, never a bare `catalyst_center` string -
 `dispatch.py` is the one place that resolves (and can reject) an
 unknown instance key; a real M4 implementation never needs to load the
-registry itself, just use the `base_url`/`username`/`ca_bundle`/
-`credential_file` already on the instance it's given.
+registry itself, just use the instance's own `base_url` plus whatever
+`helper/vault_credential.py`/`helper/tls_policy.py` separately supply
+(username/password, and the fixed CA bundle/verify policy - docs/adr/0008).
 """
 
 from __future__ import annotations

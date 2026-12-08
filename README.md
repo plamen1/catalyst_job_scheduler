@@ -70,55 +70,69 @@ status (stubbed, M4 not built).
   same pin plus `pytest`/`black`/`mypy`/`bandit`/etc. — run
   `./scripts/setup-python-env.sh` to install the latter and activate
   the `pre-commit` git hook in one step).
-- **Two accounts, two sudoers grants, one credential** (see "Service /
-  deploy" below for the exact provisioning sequence):
+- **Two accounts, three privilege tiers, one credential** (see
+  "Service / deploy" below for the exact provisioning sequence;
+  `docs/adr/0008` revised this from the original one-tier-root design):
   - `gnoc-service` — this tool's own dedicated execution identity
     (`docs/adr/0003`), created by `scripts/provision-accounts.sh`. No
-    login shell, no home directory.
+    login shell, no home directory. Runs `fire` **directly, no
+    `sudo`** (`docs/adr/0008`) — it's a `vault-readers` member and
+    decrypts its own credential the same way `netbox-automation-svc`
+    does.
   - `netauto-svc` — netauto's own existing shared account (bootstrapped
     once per host by that repo's own `deploy/README.md`, not by
     anything here) — confirmed present, not created, by
-    `scripts/provision-accounts.sh`.
-  - `deploy/sudoers.d/netauto-svc` and `deploy/sudoers.d/gnoc-service` —
-    this tool's own two sudoers grants, scoped to disjoint verb sets
-    (creation-time verbs for `netauto-svc`; `fire` only for
-    `gnoc-service`). Neither is netauto's existing
-    `netauto-operators`/`netauto-admins` rule.
+    `scripts/provision-accounts.sh`. Runs `list-catalyst-centers`/
+    `list-templates`/`preview`/`status` **directly, no `sudo`**
+    (`docs/adr/0008`) — already a `vault-readers` member
+    (automation-design `ADR-0005`).
+  - **root** — mediates only `arm`/`stop` now (`deploy/sudoers.d/netauto-svc`,
+    narrowed in `docs/adr/0008`) — writing/removing this job's systemd
+    unit files, ADR-0003's own privilege boundary, unrelated to
+    credentials. `deploy/sudoers.d/gnoc-service` no longer exists —
+    `fire` doesn't cross into root at all anymore.
 - **One CC-local master service credential per configured Catalyst
   Center instance** — not AD-backed, not a per-operator credential.
-  Decided 2026-12-02, see
-  [docs/adr/0006-authentication-architecture-master-credential-and-helper-mediated-access.md](docs/adr/0006-authentication-architecture-master-credential-and-helper-mediated-access.md)
-  for the full reasoning. The PASSWORD is stored as a `systemd-creds`-
-  encrypted, host-bound file, one per instance, named
-  `/etc/credstore.encrypted/catalyst_job_master_credential__<instance-key>`
-  (never inside this checkout, never the existing shared `vault-readers`
-  vault-password) — provisioned with
-  `scripts/provision-credential.sh <instance-key>`, decrypted only by
-  the root-mediated helper (`helper/credential.py`), which is the sole
-  code path that ever touches the decrypted secret. The USERNAME,
-  base URL, and CA bundle path for the same instance are **not**
-  secret, and live separately in the git-tracked
+  Decided 2026-12-02 (`docs/adr/0006`), storage mechanism revised
+  2026-12-08 (`docs/adr/0008`). **Both USERNAME and PASSWORD** live
+  together in one ansible-vault-encrypted, git-tracked file,
+  `config/catalyst_center_credentials.yml`, keyed by instance — the
+  same pattern `aws_prefix_update`/`netbox` already use for their own
+  device/API credentials, decrypted with automation-design's existing
+  shared `/etc/automation-vault/vault-pass`
+  ([ADR-0005](https://github.com/plamen1/automation-design/blob/main/docs/adr/0005-shared-vault-password-file.md)) —
+  no `systemd-creds` anywhere in this tool anymore. See
+  `config/catalyst_center_credentials.example.yml` for the shape and
+  how to create the real file. The BASE URL for the same instance is
+  **not** secret, and lives separately in the git-tracked
   `config/catalyst_centers.json` registry
   (`helper/cc_registry.py`, 2026-12-07,
-  [docs/adr/0007-catalyst-center-instance-registry-and-per-instance-credentials.md](docs/adr/0007-catalyst-center-instance-registry-and-per-instance-credentials.md)) —
+  [docs/adr/0007](docs/adr/0007-catalyst-center-instance-registry-and-per-instance-credentials.md),
+  reshaped 2026-12-08) —
   ships as `{}` until real instances are known (see
-  `config/catalyst_centers.example.json` for the shape). `JobRequest`
-  only ever carries the instance *key*; the helper resolves it against
-  this registry and rejects an unknown one, so a request can never
-  redirect the master credential at a URL/username of its own choosing.
-  Operators are never prompted for a Catalyst Center password. **The
-  real Catalyst Center client this credential authenticates against is
-  not built yet (M4)** — it will mint a fresh bearer token on every
-  single helper invocation (Basic Auth, the registry's `username` +
-  the decrypted password) and hold it in memory only, never cached to
-  disk. Every CC-dependent verb fails loudly naming M4 until it exists.
+  `config/catalyst_centers.example.json` for the shape; a NetBox-sourced
+  version of this file is planned but not yet built). TLS verification
+  (one fixed enterprise CA bundle + a verify toggle, currently `false`
+  pending that certificate's installation) is `config/tls_policy.json`
+  (`helper/tls_policy.py`, `docs/adr/0008`) — not yet consumed by
+  anything, since M4 doesn't exist yet. `JobRequest` only ever carries
+  the instance *key*; the helper resolves it against the registry and
+  rejects an unknown one, so a request can never redirect the master
+  credential at a URL/username of its own choosing. Operators are
+  never prompted for a Catalyst Center password. **The real Catalyst
+  Center client this credential authenticates against is not built yet
+  (M4)** — it will mint a fresh bearer token on every single helper
+  invocation (Basic Auth, the decrypted username + password) and hold
+  it in memory only, never cached to disk. Every CC-dependent verb
+  fails loudly naming M4 until it exists.
 - Two-machine split, same shape as every sibling tool, different
   reason: `pytest`/schema work happens on the Windows dev machine (no
   `sudo`, no `systemd`, no real Catalyst Center there at all); real
-  verification (`systemd-creds`, the sudoers grants, the actual systemd
-  units, a live Catalyst Center call) happens on the existing
-  automation VM, not a separate Ansible/Molecule box — this tool has no
-  Molecule scenario, since it has no Ansible role to test one against.
+  verification (`ansible-vault` availability, the sudoers grant, the
+  actual systemd units, a live Catalyst Center call) happens on the
+  existing automation VM, not a separate Ansible/Molecule box — this
+  tool has no Molecule scenario, since it has no Ansible role to test
+  one against.
 
 ## Running
 
@@ -137,10 +151,10 @@ netauto catalyst_job status           --request '{"job_id": "<id>", "deployment_
 ```
 
 There is no `netauto catalyst_job fire` — `fire` is reachable only
-through the fire-time systemd service unit's own direct `sudo` call
-(`gnoc-service`'s dedicated sudoers grant), never through `netauto`/
-`netauto-svc` — deliberately excluded from `action_tags` for exactly
-this reason (see that registry entry's own comment).
+through the fire-time systemd service unit's own direct invocation
+(`gnoc-service`, no `sudo` at all as of `docs/adr/0008`), never through
+`netauto`/`netauto-svc` — deliberately excluded from `action_tags` for
+exactly this reason (see that registry entry's own comment).
 
 `stop` cancels all future occurrences of a recurring job; if a run is
 actively mid-push to Catalyst Center when `stop` is called, that run is
@@ -165,20 +179,37 @@ the job finally fires.
 
 ### Service / deploy (M7 — not yet run on any real host)
 
+Requires automation-design's own shared vault-password bootstrap
+(`/etc/automation-vault/vault-pass`, the `vault-readers` group — doc 14
+§14.9 step 2) to already exist on the host; this tool only joins that
+group, it doesn't create it.
+
 One-time, on the automation VM, as root, in this order:
 
 ```bash
-./scripts/provision-accounts.sh      # creates gnoc-service; confirms netauto-svc exists
-# Edit config/catalyst_centers.json first - one entry per real Catalyst
-# Center instance (base_url/username/ca_bundle/credential_file), see
-# config/catalyst_centers.example.json for the shape (ADR-0007).
-./scripts/provision-credential.sh <instance-key>   # prompts for that instance's password only, systemd-creds-encrypts it - run once per instance-key in the registry above
-visudo -cf deploy/sudoers.d/netauto-svc    # ALWAYS validate before installing
-visudo -cf deploy/sudoers.d/gnoc-service
+./scripts/provision-accounts.sh      # creates gnoc-service, adds it to vault-readers; confirms netauto-svc exists
+
+# Edit config/catalyst_centers.json - one entry per real Catalyst
+# Center instance (base_url only), see config/catalyst_centers.example.json
+# for the shape (ADR-0007, reshaped ADR-0008).
+
+# Create config/catalyst_center_credentials.yml - username+password
+# per instance, under the SAME keys as the registry above, see
+# config/catalyst_center_credentials.example.yml for the shape:
+cp config/catalyst_center_credentials.example.yml config/catalyst_center_credentials.yml
+$EDITOR config/catalyst_center_credentials.yml
+ansible-vault encrypt --vault-password-file /etc/automation-vault/vault-pass \
+    config/catalyst_center_credentials.yml
+git add config/catalyst_center_credentials.yml && git commit   # commit the ENCRYPTED file
+
+visudo -cf deploy/sudoers.d/netauto-svc    # ALWAYS validate before installing - arm/stop only now (ADR-0008)
 install -m 0440 -o root -g root deploy/sudoers.d/netauto-svc   /etc/sudoers.d/catalyst-job-netauto-svc
-install -m 0440 -o root -g root deploy/sudoers.d/gnoc-service /etc/sudoers.d/catalyst-job-gnoc-service
 sudo CATALYST_JOB_SCHEDULER_REPO_URL=<url> ./scripts/deploy.sh <tag>   # clones, builds .venv, installs bin/ wrappers
 ```
+
+`deploy/sudoers.d/gnoc-service` no longer exists (`docs/adr/0008`) —
+`fire` runs directly as `gnoc-service`, never through `sudo`, so there
+is nothing for a sudoers grant to authorize.
 
 `scripts/deploy.sh` creates this release's own `.venv` (one per
 project, never shared with `netauto`'s own — doc 11 §11.2 step 7) and
@@ -188,12 +219,12 @@ own `entry_point` actually invoke) at the stable
 `/opt/automation/catalyst_job_scheduler` path. `scripts/rollback.sh`
 repoints that path at an already-deployed tag without re-cloning.
 
-**None of this has run on a real host yet.** `systemd-creds` support,
-whether `sudo` from inside a systemd unit needs `requiretty` disabled,
-and the sudoers grants themselves are all unverified — see
-`docs/ROADMAP.md`'s M7 entry. Testing happens on the tool owner's
-existing automation VM once this is pulled there, not this dev machine
-(no `sudo`/`systemd` here at all).
+**None of this has run on a real host yet.** `ansible-vault`
+availability, whether `sudo` from inside a systemd unit needs
+`requiretty` disabled, and the sudoers grant itself are all unverified
+— see `docs/ROADMAP.md`'s M7 entry. Testing happens on the tool
+owner's existing automation VM once this is pulled there, not this dev
+machine (no `sudo`/`systemd` here at all).
 
 ## Inputs
 
@@ -289,25 +320,33 @@ scheduling/        Recurrence -> OnCalendar= rendering, occurrence math,
                     job-id generation, the two fixed unit-file templates
 jobstore/          audit_log.py, claims.py (the atomic (job_id,
                     occurrence_time) mutex), store.py
-helper/            The root-mediated helper (docs/adr/0003/0006/0007) -
-                    dispatch.py (fixed verb allowlist), credential.py
-                    (sole systemd-creds decrypt site), cc_registry.py
+helper/            This tool's helper (docs/adr/0003/0006/0007/0008) -
+                    dispatch.py (fixed verb allowlist), vault_credential.py
+                    (sole ansible-vault decrypt site), tls_policy.py
+                    (fixed CA bundle/verify toggle), cc_registry.py
                     (the non-secret instance registry), unit_install.py,
-                    cc_client.py (M4 not built - stubbed), cli.py
+                    cc_client.py (M4 not built - stubbed), cli.py -
+                    only arm/stop actually need root now (ADR-0008)
 config/            catalyst_centers.json (real, non-secret per-instance
-                    registry - ships as {}), catalyst_centers.example.json
+                    registry - ships as {}), catalyst_centers.example.json,
+                    catalyst_center_credentials.yml (real, ansible-vault-
+                    encrypted username+password per instance - does not
+                    exist until a real instance is provisioned),
+                    catalyst_center_credentials.example.yml, tls_policy.json,
+                    tls_policy.example.json
 netauto_bridge/    The unprivileged netauto <-> helper reshaping layer
-                    (M6) - translate.py (pure), cli.py (the real sudo
-                    call into helper/)
+                    (M6) - translate.py (pure), cli.py (sudo only for
+                    arm/stop, direct invocation for everything else -
+                    ADR-0008)
 bin/               catalyst-job-helper, catalyst-job-netauto-entrypoint -
-                    the two thin wrappers both sudoers grants and
+                    the two thin wrappers the sudoers grant and
                     netauto's own entry_point actually invoke
 deploy/
-  sudoers.d/        netauto-svc, gnoc-service - this tool's own two
-                    sudoers grants (M7, not yet installed anywhere)
+  sudoers.d/        netauto-svc only (arm/stop) - gnoc-service needs no
+                    sudoers grant anymore (ADR-0008)
 tests/             pytest unit tests for every module above
 scripts/           setup-python-env.sh, deploy.sh, rollback.sh,
-                    provision-accounts.sh, provision-credential.sh
+                    provision-accounts.sh
 docs/
   adr/             Architecture Decision Records
   ROADMAP.md        maturity tracked against doc 10's T1-T5
@@ -324,6 +363,7 @@ docs/
 - [docs/adr/0005-recurring-only-v1-defer-one-shot-and-run-now.md](docs/adr/0005-recurring-only-v1-defer-one-shot-and-run-now.md)
 - [docs/adr/0006-authentication-architecture-master-credential-and-helper-mediated-access.md](docs/adr/0006-authentication-architecture-master-credential-and-helper-mediated-access.md)
 - [docs/adr/0007-catalyst-center-instance-registry-and-per-instance-credentials.md](docs/adr/0007-catalyst-center-instance-registry-and-per-instance-credentials.md)
+- [docs/adr/0008-vault-backed-credentials-and-privilege-split-execution.md](docs/adr/0008-vault-backed-credentials-and-privilege-split-execution.md)
 - [docs/ROADMAP.md](docs/ROADMAP.md) — maturity tracked against
   [doc 10](https://github.com/plamen1/automation-design/blob/main/docs/10-implementation-roadmap.md)'s
   T1–T5 checkboxes.

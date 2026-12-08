@@ -268,8 +268,8 @@ def _handle_list_catalyst_centers(
 ) -> Dict[str, Any]:
     # docs/adr/0007 - a pure local registry read, never a live Catalyst
     # Center call, so this is real today rather than blocked on M4.
-    # base_url only - username/ca_bundle/credential_file stay internal,
-    # never echoed back through the CLI.
+    # base_url only - username/password (docs/adr/0008's credential
+    # file) stay internal, never echoed back through the CLI.
     return {
         "catalyst_centers": [
             {"key": key, "base_url": instance.base_url}
