@@ -58,7 +58,7 @@ TAG_PATH = "/dna/intent/api/v1/tag"
 # field, confirmed present on every entry `list_templates` already
 # gets back - no second "list projects" call needed to resolve a name
 # to an id, since the template list response already carries it).
-TEMPLATE_PROJECT_NAME = "CHANGE-ME-ONCE-PROJECT-EXISTS"
+TEMPLATE_PROJECT_NAME = "Auto-Switchport-VLAN-Change"
 
 
 class CatalystCenterError(Exception):
