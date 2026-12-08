@@ -103,6 +103,22 @@ Tool owner's explicit decisions from this same discussion:
    `arm`'s guardrail and `fire`'s `rejected` outcome are fully working
    today; only the push itself remains.
 
+**Decision item 5, added same day**: `list_templates` only returns
+templates belonging to **one Catalyst Center project, created
+specifically for this tool's own use** - never every project in the
+instance. Tool owner's own words: "The project will be specifically
+created for that purpose so only the select list of templates will be
+returned." Filtered client-side on the `projectName` field every
+template entry already carries (confirmed via the same Postman
+testing - no separate "list projects" call needed to resolve a name
+to an id first). `RequestsCatalystCenterClient.TEMPLATE_PROJECT_NAME`
+is a literal code constant (matching the same "hardcode it" phrasing
+already used for items 1/2 above), overridable via
+`CATALYST_JOB_TEMPLATE_PROJECT` for tests/an unusual deployment - the
+real project doesn't exist yet, so this ships as a clearly-marked
+placeholder (`"CHANGE-ME-ONCE-PROJECT-EXISTS"`) pending the tool owner
+creating it and confirming the exact, case-sensitive name.
+
 ## Alternatives considered
 
 - **Keep the Network Profile → Site → device-match path as the real
@@ -149,5 +165,8 @@ Tool owner's explicit decisions from this same discussion:
 - Whether `managementState == "Managed"` should also gate device
   eligibility alongside `reachabilityStatus == "Reachable"` - not yet
   asked.
+- The real project's exact, case-sensitive name - `TEMPLATE_PROJECT_NAME`
+  ships as an obvious placeholder until the tool owner creates the
+  project and confirms it.
 - Expanding beyond exactly one device per template - explicitly
   deferred, not designed.

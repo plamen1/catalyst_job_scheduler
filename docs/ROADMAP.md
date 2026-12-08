@@ -449,6 +449,19 @@ merged with tests and this file updated:
       and the "deploy for NOW" step matches the async task-monitor
       design already flagged in ADR-0010. 10 new/changed tests (243
       total, up from 233). `black`/`mypy`/`bandit` clean.
+
+      **Decision item 5, added same day**: `list_templates` only ever
+      returns templates from ONE Catalyst Center project, created
+      specifically for this tool's own use - "The project will be
+      specifically created for that purpose so only the select list of
+      templates will be returned." Filtered client-side on each
+      template's own `projectName` field (already confirmed present,
+      no second "list projects" call needed). `TEMPLATE_PROJECT_NAME`
+      is a literal code constant, same "hardcode it" shape as the
+      tag/device-count rules above - ships as an obvious placeholder
+      (`"CHANGE-ME-ONCE-PROJECT-EXISTS"`) until the real project exists
+      and its exact name is confirmed. 1 new test (244 total, up from
+      243).
 - [ ] **M5 — missed-job sweep + notifier.** Every Webex/syslog message
       includes `requester` (tool-owner-confirmed 2026-12-03 — tracked as
       a test assertion once the notifier exists).

@@ -31,6 +31,9 @@ class _FakeResponse:
         return self._json_data
 
 
+TEST_PROJECT = "GNOC Automation"
+
+
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setattr(
@@ -43,6 +46,7 @@ def client(monkeypatch):
         vault_pass_path=Path("/etc/automation-vault/vault-pass"),
         credentials_path=Path("/opt/x/config/catalyst_center_credentials.yml"),
         tls_policy_path=Path("/opt/x/config/tls_policy.json"),
+        template_project_name=TEST_PROJECT,
     )
 
 
@@ -137,9 +141,13 @@ def test_list_templates_returns_list_response(client, monkeypatch):
     monkeypatch.setattr(
         requests.Session,
         "request",
-        lambda self, method, url, **k: _FakeResponse(200, [{"id": "t1"}]),
+        lambda self, method, url, **k: _FakeResponse(
+            200, [{"id": "t1", "projectName": TEST_PROJECT}]
+        ),
     )
-    assert client.list_templates(INSTANCE) == [{"id": "t1"}]
+    assert client.list_templates(INSTANCE) == [
+        {"id": "t1", "projectName": TEST_PROJECT}
+    ]
 
 
 def test_list_templates_unwraps_response_key_when_dict(client, monkeypatch):
@@ -147,9 +155,33 @@ def test_list_templates_unwraps_response_key_when_dict(client, monkeypatch):
     monkeypatch.setattr(
         requests.Session,
         "request",
-        lambda self, method, url, **k: _FakeResponse(200, {"response": [{"id": "t2"}]}),
+        lambda self, method, url, **k: _FakeResponse(
+            200, {"response": [{"id": "t2", "projectName": TEST_PROJECT}]}
+        ),
     )
-    assert client.list_templates(INSTANCE) == [{"id": "t2"}]
+    assert client.list_templates(INSTANCE) == [
+        {"id": "t2", "projectName": TEST_PROJECT}
+    ]
+
+
+def test_list_templates_filters_out_other_projects(client, monkeypatch):
+    # docs/adr/0011 - only this tool's own, specifically-created
+    # project's templates, never every project in the instance.
+    _patch_auth_ok(monkeypatch)
+    monkeypatch.setattr(
+        requests.Session,
+        "request",
+        lambda self, method, url, **k: _FakeResponse(
+            200,
+            [
+                {"id": "t1", "projectName": TEST_PROJECT},
+                {"id": "t2", "projectName": "Onboarding Configuration"},
+                {"id": "t3", "projectName": TEST_PROJECT},
+            ],
+        ),
+    )
+    result = client.list_templates(INSTANCE)
+    assert [t["id"] for t in result] == ["t1", "t3"]
 
 
 def test_preview_puts_template_id(client, monkeypatch):

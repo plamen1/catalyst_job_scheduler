@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 from helper import cc_registry, netbox_registry, vault_credential
+from helper import cc_client as cc_client_module
 from helper.cc_client import RequestsCatalystCenterClient
 from helper.dispatch import HelperContext, HelperError, dispatch
 
@@ -151,6 +152,13 @@ def build_context(verb: str, *, repo_root: Path, registry_path: Path) -> HelperC
         credentials_path=cc_credentials_path,
         tls_policy_path=tls_policy_path,
         ansible_vault_bin=ansible_vault_bin,
+        # docs/adr/0011 - falls back to cc_client.py's own hardcoded
+        # constant (the real, intended default) when unset; the env
+        # var exists only for tests/an unusual deployment, same
+        # "default + override" shape as ansible_vault_bin above.
+        template_project_name=os.environ.get(
+            "CATALYST_JOB_TEMPLATE_PROJECT", cc_client_module.TEMPLATE_PROJECT_NAME
+        ),
     )
 
     # docs/adr/0009 - only "refresh-registry" uses these two; every
