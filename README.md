@@ -66,8 +66,10 @@ deliberately not the `cisco.catalystcenter` collection either
 (`docs/adr/0010`, 2026-12-08: checked directly and found no confirmed
 module for template preview or deployment-status polling, and
 contradictory version-support docs). See `docs/ROADMAP.md`'s M4 entry
-for what's real (`list-templates`/`preview`/`status`) vs. still blocked
-(`deploy`, on an undecided target-device source).
+for what's real (`list-templates`/`preview`/`status`, and target-device
+resolution as of `docs/adr/0011`) vs. still blocked (the actual deploy
+POST + async poll only — the target-device *source* question itself is
+resolved, not open).
 
 **One deliberate, scoped exception** (`docs/adr/0009`, 2026-12-08):
 `refresh-registry` shells out to the real `ansible-inventory` CLI
@@ -234,62 +236,131 @@ Requires automation-design's own shared vault-password bootstrap
 §14.9 step 2) to already exist on the host; this tool only joins that
 group, it doesn't create it.
 
-One-time, on the automation VM, as root, in this order:
+**This repo has never been tagged.** `scripts/deploy.sh` clones a
+specific git *tag*, completely independent of any local working-
+directory edits — every config/credential change below has to be
+**committed, pushed, and included in a tag** before `deploy.sh` can
+pick it up; editing a file locally and running `deploy.sh` does
+nothing by itself. If no tag exists yet, cut the first one after step
+2 below (`git tag v0.1.0 && git push origin v0.1.0`, or whatever this
+program's own tagging convention is).
+
+One-time, in this order. Steps 1–2 just need a checkout with push
+access and the vault password file readable (doesn't have to be the
+VM itself, as long as whoever pushes isn't the operator-tier group);
+steps 3 onward are on the automation VM, as root:
+
+**1. Fill in the real, non-secret config** — commit all of these
+   together, then push:
 
 ```bash
-./scripts/provision-accounts.sh      # creates gnoc-service, adds it to vault-readers; confirms netauto-svc exists
+# config/catalyst_centers.json - one entry per real Catalyst Center
+# instance (base_url only), see config/catalyst_centers.example.json
+# for the shape (ADR-0007, reshaped ADR-0008). Can also be populated
+# later via refresh-registry (step 5) instead of hand-editing - either
+# works, but it has to exist (even as {}) before the first arm/fire.
+$EDITOR config/catalyst_centers.json
 
-# Edit config/catalyst_centers.json - one entry per real Catalyst
-# Center instance (base_url only), see config/catalyst_centers.example.json
-# for the shape (ADR-0007, reshaped ADR-0008).
+# helper/cc_client.py's TEMPLATE_PROJECT_NAME - currently the
+# placeholder "CHANGE-ME-ONCE-PROJECT-EXISTS" (ADR-0011 item 5). Once
+# the dedicated Catalyst Center project exists, set this to its exact,
+# case-sensitive name. (A quick CATALYST_JOB_TEMPLATE_PROJECT env var
+# override exists for ad-hoc testing without a redeploy - see
+# helper/cli.py's build_context - but the real, lasting fix is this
+# constant, committed and tagged like any other code change.)
+$EDITOR helper/cc_client.py
 
-# Create config/catalyst_center_credentials.yml - username+password
-# per instance, under the SAME keys as the registry above, see
-# config/catalyst_center_credentials.example.yml for the shape:
+git add config/catalyst_centers.json helper/cc_client.py
+git commit -m "Real Catalyst Center registry entry + template project name"
+git push origin main
+git tag v0.1.0 && git push origin v0.1.0   # first tag for this repo - adjust the version as appropriate
+```
+
+**2. Create the two secret files** — whole-file `ansible-vault`-
+   encrypted, same pattern every sibling tool uses. Needs
+   `/etc/automation-vault/vault-pass` readable (it's root-only unless
+   you're already a `vault-readers` member doing this from the VM):
+
+```bash
+# config/catalyst_center_credentials.yml - username+password per
+# instance, under the SAME keys as config/catalyst_centers.json above,
+# see config/catalyst_center_credentials.example.yml for the shape:
 cp config/catalyst_center_credentials.example.yml config/catalyst_center_credentials.yml
 $EDITOR config/catalyst_center_credentials.yml
 ansible-vault encrypt --vault-password-file /etc/automation-vault/vault-pass \
     config/catalyst_center_credentials.yml
-git add config/catalyst_center_credentials.yml && git commit   # commit the ENCRYPTED file
 
-visudo -cf deploy/sudoers.d/netauto-svc    # ALWAYS validate before installing - arm/stop only now (ADR-0008)
-install -m 0440 -o root -g root deploy/sudoers.d/netauto-svc   /etc/sudoers.d/catalyst-job-netauto-svc
-sudo CATALYST_JOB_SCHEDULER_REPO_URL=<url> ./scripts/deploy.sh <tag>   # clones, builds .venv, installs bin/ wrappers, installs requirements.yml's collections
-
-# Create authentication/netbox_auth.yml - the read-only NetBox token,
-# see authentication/netbox_auth.example.yml for the shape (ADR-0009):
+# authentication/netbox_auth.yml - the read-only NetBox token, only
+# needed if using refresh-registry (step 5) rather than hand-editing
+# the registry; see authentication/netbox_auth.example.yml:
 cp authentication/netbox_auth.example.yml authentication/netbox_auth.yml
 $EDITOR authentication/netbox_auth.yml
 ansible-vault encrypt --vault-password-file /etc/automation-vault/vault-pass \
     authentication/netbox_auth.yml
-git add authentication/netbox_auth.yml && git commit
 
+git add config/catalyst_center_credentials.yml authentication/netbox_auth.yml
+git commit -m "Real Catalyst Center credential + NetBox read token (encrypted)"
+git push origin main
+git tag v0.1.1 && git push origin v0.1.1   # a second tag, since step 1's tag predates these files
+```
+
+**3. Accounts and sudoers, on the VM, as root:**
+
+```bash
+./scripts/provision-accounts.sh      # creates gnoc-service, adds it to vault-readers; confirms netauto-svc exists
+visudo -cf deploy/sudoers.d/netauto-svc    # ALWAYS validate before installing - arm/stop only now (ADR-0008)
+install -m 0440 -o root -g root deploy/sudoers.d/netauto-svc   /etc/sudoers.d/catalyst-job-netauto-svc
+```
+
+**4. Deploy the tag that actually has everything from steps 1–2 in it:**
+
+```bash
+sudo CATALYST_JOB_SCHEDULER_REPO_URL=<url> ./scripts/deploy.sh v0.1.1   # clones, builds .venv, installs bin/ wrappers + requirements.yml's collections
+```
+
+**5. If using NetBox-sourced refresh instead of (or in addition to)
+   hand-editing `config/catalyst_centers.json`** — install and enable
+   the timer, or trigger one refresh immediately rather than waiting
+   for its first `03:00` tick:
+
+```bash
 sudo cp deploy/systemd/catalyst-job-registry-refresh.service deploy/systemd/catalyst-job-registry-refresh.timer \
     /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now catalyst-job-registry-refresh.timer
+# Or run it once, immediately, the same call the timer makes:
+sudo /opt/automation/catalyst_job_scheduler/bin/catalyst-job-helper refresh-registry
 ```
 
 `deploy/sudoers.d/gnoc-service` no longer exists (`docs/adr/0008`) —
 `fire` runs directly as `gnoc-service`, never through `sudo`, so there
 is nothing for a sudoers grant to authorize. `refresh-registry`
-(`docs/adr/0009`) needs no sudoers grant either — its own timer runs it
-directly as root.
+(`docs/adr/0009`) needs no sudoers grant either — its own timer (or the
+manual invocation above) runs it directly as root.
 
 `scripts/deploy.sh` creates this release's own `.venv` (one per
 project, never shared with `netauto`'s own — doc 11 §11.2 step 7) and
 installs `bin/catalyst-job-helper`/`bin/catalyst-job-netauto-entrypoint`
-(both `root:root`, `0755` — what the two sudoers grants and `netauto`'s
-own `entry_point` actually invoke) at the stable
+(both `root:root`, `0755` — what the sudoers grant and `netauto`'s own
+`entry_point` actually invoke) at the stable
 `/opt/automation/catalyst_job_scheduler` path. `scripts/rollback.sh`
 repoints that path at an already-deployed tag without re-cloning.
+
+**Not yet confirmed: whether `netauto` itself is pointed at this real
+checkout path** (its own `registry.py` entry/`entry_point` config,
+M6 — a separate repo, not re-described here) — check that directly
+before expecting `netauto catalyst_job ...` to work end to end.
 
 **None of this has run on a real host yet.** `ansible-vault`
 availability, whether `sudo` from inside a systemd unit needs
 `requiretty` disabled, and the sudoers grant itself are all unverified
 — see `docs/ROADMAP.md`'s M7 entry. Testing happens on the tool
 owner's existing automation VM once this is pulled there, not this dev
-machine (no `sudo`/`systemd` here at all).
+machine (no `sudo`/`systemd` here at all). `deploy()`'s own push is
+also still not built (`docs/adr/0011`) — `fire` will resolve a target
+device successfully and then write a `failed` audit event for the
+remaining, not-yet-built piece; that's expected until the deploy POST
+itself exists, not a setup mistake.
 
 ## Inputs
 
