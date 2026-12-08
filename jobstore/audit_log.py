@@ -19,7 +19,14 @@ fire-time auth call), `configuration_error` (ADR-0007, `fire` found no
 registry entry for the job's own `catalyst_center` - the instance was
 removed/renamed between `arm` and `fire`; same fail-loud, never-retried
 discipline as `credential_invalid`, just a config-drift cause instead of
-a credential-rotation one).
+a credential-rotation one), `failed` (M4's own catch-all in
+`_handle_fire` - any OTHER failure reaching the live Catalyst Center
+call after `fired` was already written: a bad credential decrypt, a
+malformed TLS policy, a connection/timeout error, an unparseable
+response, or `deploy()`'s own not-yet-built error while the target-
+device source is still undecided. Distinct from `credential_invalid`
+(a clean auth rejection) and `configuration_error` (the instance itself
+vanished) - this is "something else went wrong," never retried either).
 """
 
 from __future__ import annotations
@@ -39,6 +46,7 @@ ACTION_STOPPED = "stopped"
 ACTION_REJECTED = "rejected"
 ACTION_CREDENTIAL_INVALID = "credential_invalid"
 ACTION_CONFIGURATION_ERROR = "configuration_error"
+ACTION_FAILED = "failed"
 
 
 def _utc_now_iso() -> str:

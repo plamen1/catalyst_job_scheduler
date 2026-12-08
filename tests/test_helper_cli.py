@@ -129,7 +129,11 @@ def test_build_context_leaves_netbox_fields_none_when_unset(tmp_path, monkeypatc
     assert ctx.netbox_inventory_path is None
     assert ctx.netbox_auth_path is None
     assert ctx.ansible_collections_path is None
-    assert ctx.ansible_inventory_bin == "ansible-inventory"
+    # docs/adr/0009 M4 follow-up: defaults to this tool's own venv, not
+    # a bare name resolved via PATH (fire's unit sets no PATH at all).
+    assert ctx.ansible_inventory_bin == str(
+        tmp_path / ".venv" / "bin" / "ansible-inventory"
+    )
 
 
 def test_build_context_reads_netbox_paths_from_env(tmp_path, monkeypatch):

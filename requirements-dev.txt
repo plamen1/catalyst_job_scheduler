@@ -1,14 +1,15 @@
-# Dev/CI tooling, plus this repo's own real code dependencies
-# (pydantic) - this tool has no Ansible role at all (ADR-0003/0006, and
-# netauto's own ADR-0001 - see docs/ROADMAP.md's M3/M6 entries), so
-# unlike obj_fw_block/aws_prefix_update/netbox there is no separate
-# "what Galaxy/Ansible needs underneath" category here - everything
-# below is either this tool's own runtime dependency or dev/lint/test
-# tooling, never both-but-different. requirements.txt is the narrower
-# subset the LIVE deployment venv actually installs (pydantic only) -
-# see that file's own header. `pydantic` appearing in BOTH files is
-# deliberate, not an oversight: the dev venv needs to test against the
-# exact same version the live venv runs.
+# Dev/CI tooling, plus this repo's own real code dependencies.
+# requirements.txt is the narrower subset the LIVE deployment venv
+# actually installs - see that file's own header for what's there and
+# why (pydantic/PyYAML/ansible-core+pynetbox/requests). Those packages
+# appearing in BOTH files is deliberate, not an oversight: the dev venv
+# needs to test against the exact same versions the live venv runs.
+# `requirements.yml` is a separate, new category (docs/adr/0009) -
+# Galaxy collections, which pip doesn't install - scoped to exactly one
+# collection (`netbox.netbox`), for exactly one verb (`refresh-registry`);
+# every other verb in this tool still has zero Ansible dependency
+# (ADR-0003/0006, netauto's own ADR-0001 - see docs/ROADMAP.md's
+# M3/M6 entries).
 #
 # HOW TO INSTALL THIS:
 #
@@ -31,6 +32,8 @@
 pydantic>=2,<3
 PyYAML>=6,<7
 types-PyYAML>=6,<7
+requests>=2.31,<3
+types-requests>=2.31,<3
 pytest>=8
 black>=24
 flake8>=7

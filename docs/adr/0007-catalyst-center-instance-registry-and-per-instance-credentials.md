@@ -14,6 +14,13 @@
   [ADR-0009](0009-netbox-sourced-instance-registry-refresh.md) -
   `config/catalyst_centers.json` now refreshes from NetBox via a
   dedicated `refresh-registry` verb, not hand-editing alone.
+  **Correction, 2026-12-08** ([ADR-0010](0010-m4-catalyst-center-http-client.md)):
+  Decision item 7 ("TLS verification... is mandatory - `verify=False`
+  is not an acceptable shortcut") is, in practice, already revised by
+  ADR-0008's `config/tls_policy.json` shipping `verify: false` -
+  ADR-0008's own Status line never named item 7 as something it
+  touched; noted properly only once ADR-0010 actually wired that file
+  into a real call. Not re-litigated, just correctly attributed.
 - **Date:** 2026-12-07.
 - **Owner:** see README.md's own Owner section (TODO once assigned).
 

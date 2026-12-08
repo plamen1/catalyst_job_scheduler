@@ -338,6 +338,76 @@ merged with tests and this file updated:
       dependencies, but only for this one verb; every other verb still
       has none. 17 new/changed tests (218 total, up from 201).
       `black`/`mypy`/`bandit` clean.
+
+      **2026-12-08, same day - the real HTTP client, `list-templates`/
+      `preview`/`status` real, `deploy` still blocked.** Tool owner
+      asked directly why the `cisco.catalystcenter` Ansible collection
+      would be used at all instead of plain REST - checked properly
+      rather than answered from the earlier caution alone: the
+      collection has a `configuration_template_deploy` module but no
+      confirmed preview or deployment-status module (that one only
+      exists in the deprecated `cisco.dnac`), and its own docs
+      contradict each other on which Catalyst Center version it
+      supports. Confirmed: plain `requests`, same shape as `netbox`'s
+      own `netbox_site_client.py`. Resolved with
+      [ADR-0010](adr/0010-m4-catalyst-center-http-client.md):
+      `helper/cc_client.py`'s `RequestsCatalystCenterClient` replaces
+      `NotImplementedCatalystCenterClient` (deleted) - mints a fresh
+      bearer token per call (`POST /dna/system/api/v1/auth/token`),
+      real `list_templates`/`preview`/`status` against Cisco's
+      documented endpoints. `deploy()` is deliberately NOT built -
+      Catalyst Center's deploy v2 API requires an explicit `targetInfo`
+      device array on every call (confirmed, not assumed - this tool
+      has no decided source for that list, asked of the tool owner,
+      not yet answered) and is asynchronous (`POST` returns a `taskId`,
+      not a `deploymentId` - the real one is looked up via the task API,
+      only forum-documented, unverified). `deploy()` raises
+      `NotImplementedError` naming this specific gap, not a generic
+      "M4 not done" message.
+
+      **Real audit-trail gap found and fixed while building this**:
+      `_handle_fire` only ever caught `CatalystCenterAuthRejected` after
+      `fired` was written - a bad credential decrypt, a malformed TLS
+      policy file, a connection/timeout error, or `deploy()`'s own
+      `NotImplementedError` could all have escaped uncaught, leaving an
+      occurrence with no closing audit event (the exact silent-miss
+      shape ADR-0002 exists to prevent). Fixed with a deliberate
+      `except Exception` catch-all (commented as such, nowhere else in
+      this codebase) writing a new `failed` audit action. The three
+      non-`fire` CC-calling verbs get the equivalent fix via a shared
+      `_call_cc_client` wrapper, turning the same failure modes into a
+      clean `HelperError`.
+
+      **Two real-host risks found and fixed before ever running
+      there**: (1) `ansible_vault_bin`/`ansible_inventory_bin` now
+      default to this tool's own venv by absolute path, not a bare
+      name resolved via `PATH` - `fire`'s own systemd unit sets no
+      `PATH` at all (confirmed by re-reading it directly), which would
+      have broken `vault_credential.py`'s first real caller. (2) an
+      earlier draft defaulted `HOME`/`ANSIBLE_LOCAL_TEMP` to bare `/tmp`
+      for `gnoc-service` (which has no home directory) - `bandit`'s
+      own B108 check caught this as the shared-tmp-directory pattern it
+      exists to flag, before it ever reached a commit. Fixed by never
+      inventing that default at all (pass-through only); the fire-time
+      unit instead gains `RuntimeDirectory=catalyst-job-scheduler`
+      (systemd creates and owns `/run/catalyst-job-scheduler`
+      automatically) plus matching `Environment=` lines.
+
+      **Correction to ADR-0007 while building this**: Decision item 7
+      ("TLS verification... `verify=False` is not an acceptable
+      shortcut") was, in practice, already revised by ADR-0008's
+      `tls_policy.json` shipping `verify: false` - ADR-0008's own
+      Status line never named item 7 as something it touched. Dated
+      correction added to ADR-0007 now that this build is the first
+      thing to actually wire that file into a real call.
+
+      `HelperContext.netbox_vault_pass_path` renamed to
+      `vault_pass_path`, shared by `refresh-registry` and the CC
+      client - it's the same shared vault-pass file either way. 15
+      new/changed tests in `test_helper_cc_client.py` (full rewrite,
+      real HTTP mocking), several more across `test_helper_dispatch.py`/
+      `test_helper_cli.py`/`test_scheduling_units.py` (233 total, up
+      from 218). `black`/`mypy`/`bandit` clean.
 - [ ] **M5 — missed-job sweep + notifier.** Every Webex/syslog message
       includes `requester` (tool-owner-confirmed 2026-12-03 — tracked as
       a test assertion once the notifier exists).
@@ -690,12 +760,12 @@ this stage — left as a stub per doc 10 §10.4.
       (mandatory) — not started.
 - [ ] `docs/demo-scenarios.md` — not started.
 - [x] ADR for every foundational/guardrail decision — see `docs/adr/`
-      (nine as of 2026-12-08: no approval gate, no catch-up firing,
+      (ten as of 2026-12-08: no approval gate, no catch-up firing,
       initial job/account/HA scoping, recurring jobs + template-owned
       switches, recurring-only v1, authentication architecture,
       Catalyst Center instance registry, vault-backed credentials +
-      privilege split, NetBox-sourced registry refresh) — all written
-      before any code that depends on them.
+      privilege split, NetBox-sourced registry refresh, M4's HTTP
+      client) — all written before any code that depends on them.
 
 ## Version-control tasks
 
@@ -781,6 +851,45 @@ of 2026-12-02:
   explicitly (`targetInfo`) and has no "get devices for this template"
   lookup, so this can't be a live per-call CC API query; it needs its
   own maintained mapping. What maintains that mapping is still open.
+  **This is also the one thing blocking `deploy()` itself as of
+  2026-12-08** ([ADR-0010](adr/0010-m4-catalyst-center-http-client.md)).
+  **Answered, same day, by the tool owner**: devices come from the
+  template's own attached **Network Profile** in Catalyst Center
+  itself (`GET /dna/intent/api/v1/templates/{templateId}/networkProfilesForSites`
+  → that profile's site assignments → devices at those sites) - not
+  NetBox, not a local mapping file, not a new `JobRequest` field.
+  **Caveat, tool-owner-stated**: a Network Profile can be scoped as
+  broadly as a whole floor/site, which would resolve far more devices
+  than this one template should ever target - the tool owner's own
+  plan is to tag the SPECIFIC switches that belong to a given CLI
+  template, so the real device list is "sites under this profile" ∩
+  "devices tagged for this template," not the profile's site
+  assignment alone. **Where that tag lives (Catalyst Center's own
+  device tags vs. NetBox) and its exact name/format are still open**
+  - tool owner is verifying the whole chain directly against the real
+  instance via Postman before handing over further detail; `deploy()`
+  stays unbuilt until then, not guessed around.
+- Whether Catalyst Center's template deploy v2 is genuinely
+  asynchronous the way forum reports (not Cisco's official docs)
+  describe it - `POST` returning a `taskId`, the real `deploymentId`
+  only resolvable via `GET /dna/intent/api/v1/task/{taskId}`, then
+  polling the status endpoint to a terminal state. **Tool-owner-
+  confirmed the shape 2026-12-08**, independent of the forum reports -
+  the GUI's own "deploy for NOW" step lands the push in Catalyst
+  Center's own task monitor for immediate execution, matching the
+  async design exactly; `_handle_fire` needs a poll loop with a
+  timeout once `deploy()` is built. Exact response field names (the
+  `taskId`→`deploymentId` extraction specifically) are still
+  unverified against the real instance.
+- `forcePushTemplate` (a real boolean in the deploy v2 request body,
+  confirmed in Cisco's docs and the `cisco.catalystcenter` collection's
+  own schema) is very likely the "ignore compliance baseline mismatch
+  and deploy anyway" option the tool owner describes clicking in the
+  GUI - official docs don't state its exact semantics. Plan: set it
+  `true` unconditionally on every `deploy()` call, since `fire` has no
+  human in the loop to decide per-occurrence (consistent with
+  ADR-0001's no-approval-gate stance) - not yet built, tracked with
+  `deploy()` itself.
 - Whether Catalyst Center supports a template preview — **answered
   2026-12-02**: yes, `PUT .../template-programmer/template/preview`
   exists (see T1's Idempotent-role item). Still open: whether it's

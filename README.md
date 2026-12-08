@@ -60,8 +60,14 @@ is what lets it register as a `netauto` domain regardless) — unlike
 `obj_fw_block`/`aws_prefix_update`/`netbox`, there is no
 `cisco.catalystcenter` collection, no `ansible-lint`. All real Catalyst
 Center API calls are mediated through this tool's own helper
-(`helper/`), not an Ansible httpapi connection — see `docs/ROADMAP.md`'s
-M4 entry for that client's own status (stubbed, M4 not built).
+(`helper/cc_client.py`), plain `requests` against Cisco's own
+documented REST endpoints — not an Ansible httpapi connection, and
+deliberately not the `cisco.catalystcenter` collection either
+(`docs/adr/0010`, 2026-12-08: checked directly and found no confirmed
+module for template preview or deployment-status polling, and
+contradictory version-support docs). See `docs/ROADMAP.md`'s M4 entry
+for what's real (`list-templates`/`preview`/`status`) vs. still blocked
+(`deploy`, on an undecided target-device source).
 
 **One deliberate, scoped exception** (`docs/adr/0009`, 2026-12-08):
 `refresh-registry` shells out to the real `ansible-inventory` CLI
@@ -179,12 +185,19 @@ one-shot future `schedule` are a deferred future feature — see
 **`list-catalyst-centers` is real today** — it's a local read of
 `config/catalyst_centers.json` (ADR-0007), not a live Catalyst Center
 call, so it works once that registry has real entries (empty today —
-returns `[]`). **`list-templates`/`preview`/`status` still fail**,
-loudly, naming M4 — the real Catalyst Center HTTP client isn't built
-yet (`helper/cc_client.py`'s `NotImplementedCatalystCenterClient`).
-`arm`/`stop` are fully real, and `arm` already rejects an unknown
-`catalyst_center` against the registry at creation time, not only when
-the job finally fires.
+returns `[]`). **`list-templates`/`preview`/`status` are real as of
+`docs/adr/0010`** (2026-12-08) — plain `requests` calls against
+Catalyst Center's documented REST API (`helper/cc_client.py`'s
+`RequestsCatalystCenterClient`), untested against a real instance yet.
+**`fire`'s own live push still fails, loudly, naming the real
+blocker** — `deploy()` needs an explicit target-device list Catalyst
+Center's API requires on every call, and this tool has no decided
+source for it yet (not a generic "M4 not done" message anymore — see
+`docs/adr/0010`'s Still-open section). A failed `fire` now always
+writes a closing `failed` audit event rather than risking an unrecorded
+occurrence. `arm`/`stop` are fully real, and `arm` already rejects an
+unknown `catalyst_center` against the registry at creation time, not
+only when the job finally fires.
 
 **`refresh-registry` is also real today** (`docs/adr/0009`) — populates
 `config/catalyst_centers.json` from NetBox (`inventories/production/netbox_catalyst_centers.yml`,
@@ -321,10 +334,14 @@ why.
 ## Audit log
 
 **Built (M2/M3)**, real for `armed`/`stopped`/`fired`/`missed`/
-`completed`/`credential_invalid`/`configuration_error` — see
+`completed`/`credential_invalid`/`configuration_error`/`failed` — see
 [docs/adr/0002-no-catchup-firing-on-missed-window.md](docs/adr/0002-no-catchup-firing-on-missed-window.md)
-and its ADR-0004/0005/0006/0007 amendments for the full event
-vocabulary.
+and its ADR-0004/0005/0006/0007/0010 amendments for the full event
+vocabulary. `failed` (ADR-0010) is `fire`'s own catch-all for anything
+else that can go wrong after `fired` is written (a bad credential
+decrypt, a connection error, `deploy()`'s own not-yet-built error) -
+distinct from `credential_invalid` (a clean auth rejection) and
+`configuration_error` (the instance itself vanished).
 Written to `var/audit_log.jsonl` (`jobstore/audit_log.py`, doc 13's
 fixed schema — not `output_files/`, this tool has no Ansible role or
 `output_files/` convention). `armed` is written once at job creation;
@@ -360,10 +377,13 @@ helper/            This tool's helper (docs/adr/0003/0006/0007/0008/0009) -
                     (the non-secret instance registry), netbox_registry.py
                     (refresh-registry's own ansible-inventory call,
                     ADR-0009 - the one Ansible dependency in this tool),
-                    unit_install.py, cc_client.py (M4 not built - stubbed),
-                    cli.py - only arm/stop actually need root now
-                    (ADR-0008); refresh-registry needs root too, for an
-                    unrelated reason (ADR-0009)
+                    unit_install.py, cc_client.py (M4, ADR-0010 - plain
+                    requests against Catalyst Center's REST API;
+                    list-templates/preview/status real, deploy() blocked
+                    on an undecided target-device source), cli.py - only
+                    arm/stop actually need root now (ADR-0008);
+                    refresh-registry needs root too, for an unrelated
+                    reason (ADR-0009)
 config/            catalyst_centers.json (real, non-secret per-instance
                     registry - ships as {}, refreshed from NetBox by
                     refresh-registry), catalyst_centers.example.json,
@@ -414,6 +434,7 @@ docs/
 - [docs/adr/0007-catalyst-center-instance-registry-and-per-instance-credentials.md](docs/adr/0007-catalyst-center-instance-registry-and-per-instance-credentials.md)
 - [docs/adr/0008-vault-backed-credentials-and-privilege-split-execution.md](docs/adr/0008-vault-backed-credentials-and-privilege-split-execution.md)
 - [docs/adr/0009-netbox-sourced-instance-registry-refresh.md](docs/adr/0009-netbox-sourced-instance-registry-refresh.md)
+- [docs/adr/0010-m4-catalyst-center-http-client.md](docs/adr/0010-m4-catalyst-center-http-client.md)
 - [docs/ROADMAP.md](docs/ROADMAP.md) — maturity tracked against
   [doc 10](https://github.com/plamen1/automation-design/blob/main/docs/10-implementation-roadmap.md)'s
   T1–T5 checkboxes.

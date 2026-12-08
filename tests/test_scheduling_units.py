@@ -60,6 +60,8 @@ def test_render_service_unit_runs_as_gnoc_service_directly_no_sudo():
     )
     assert "User=gnoc-service" in text
     assert "NoNewPrivileges=true" in text
+    assert "RuntimeDirectory=catalyst-job-scheduler" in text
+    assert "HOME=/run/catalyst-job-scheduler" in text
     assert (
         "ExecStart=/opt/automation/catalyst_job_scheduler/helper fire cj-abc123" in text
     )

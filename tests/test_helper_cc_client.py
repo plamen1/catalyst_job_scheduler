@@ -1,6 +1,14 @@
-import pytest
+from pathlib import Path
 
-from helper.cc_client import NotImplementedCatalystCenterClient
+import pytest
+import requests
+
+from helper import cc_client, tls_policy, vault_credential
+from helper.cc_client import (
+    CatalystCenterAuthRejected,
+    CatalystCenterError,
+    RequestsCatalystCenterClient,
+)
 from helper.cc_registry import CatalystCenterInstance
 
 INSTANCE = CatalystCenterInstance(
@@ -8,27 +16,219 @@ INSTANCE = CatalystCenterInstance(
     base_url="https://cc-east.example.com",
 )
 
+_POLICY_VERIFY_ON = tls_policy.TlsPolicy(ca_bundle="/etc/ssl/ca.pem", verify=True)
+_POLICY_VERIFY_OFF = tls_policy.TlsPolicy(ca_bundle="/etc/ssl/ca.pem", verify=False)
+
+
+class _FakeResponse:
+    def __init__(self, status_code=200, json_data=None, text=""):
+        self.status_code = status_code
+        self._json_data = json_data if json_data is not None else {}
+        self.text = text
+        self.ok = 200 <= status_code < 300
+
+    def json(self):
+        return self._json_data
+
 
 @pytest.fixture
-def client() -> NotImplementedCatalystCenterClient:
-    return NotImplementedCatalystCenterClient()
+def client(monkeypatch):
+    monkeypatch.setattr(
+        vault_credential,
+        "decrypt_instance_credential",
+        lambda *a, **k: ("svc-catalyst-job", "s3cret"),
+    )
+    monkeypatch.setattr(tls_policy, "load_tls_policy", lambda path: _POLICY_VERIFY_ON)
+    return RequestsCatalystCenterClient(
+        vault_pass_path=Path("/etc/automation-vault/vault-pass"),
+        credentials_path=Path("/opt/x/config/catalyst_center_credentials.yml"),
+        tls_policy_path=Path("/opt/x/config/tls_policy.json"),
+    )
 
 
-def test_list_templates_raises(client):
-    with pytest.raises(NotImplementedError, match="list-templates"):
-        client.list_templates(INSTANCE)
+def _patch_auth_ok(monkeypatch, token="abc-token"):
+    monkeypatch.setattr(
+        cc_client.requests,
+        "post",
+        lambda *a, **k: _FakeResponse(200, {"Token": token}),
+    )
 
 
-def test_preview_raises(client):
-    with pytest.raises(NotImplementedError, match="preview"):
-        client.preview(INSTANCE, "vlan-prune-v3")
+# --- authentication ----------------------------------------------------------
 
 
-def test_deploy_raises_naming_fire(client):
-    with pytest.raises(NotImplementedError, match="fire"):
-        client.deploy(INSTANCE, "vlan-prune-v3")
+def test_authenticated_session_sends_basic_auth_and_sets_x_auth_token(
+    client, monkeypatch
+):
+    captured = {}
+
+    def fake_post(url, **kwargs):
+        captured["url"] = url
+        captured["auth"] = kwargs.get("auth")
+        captured["verify"] = kwargs.get("verify")
+        return _FakeResponse(200, {"Token": "the-token"})
+
+    monkeypatch.setattr(cc_client.requests, "post", fake_post)
+    session = client._authenticated_session(INSTANCE)
+
+    assert captured["url"] == "https://cc-east.example.com/dna/system/api/v1/auth/token"
+    assert captured["auth"] == ("svc-catalyst-job", "s3cret")
+    assert captured["verify"] == "/etc/ssl/ca.pem"  # verify=True -> ca_bundle path
+    assert session.headers["X-Auth-Token"] == "the-token"
 
 
-def test_status_raises(client):
-    with pytest.raises(NotImplementedError, match="status"):
+def test_authenticated_session_warns_and_uses_false_when_verify_off(
+    client, monkeypatch, capsys
+):
+    monkeypatch.setattr(tls_policy, "load_tls_policy", lambda path: _POLICY_VERIFY_OFF)
+    captured = {}
+
+    def fake_post(url, **kwargs):
+        captured["verify"] = kwargs.get("verify")
+        return _FakeResponse(200, {"Token": "t"})
+
+    monkeypatch.setattr(cc_client.requests, "post", fake_post)
+    client._authenticated_session(INSTANCE)
+
+    assert captured["verify"] is False
+    assert "WARNING" in capsys.readouterr().err
+
+
+def test_auth_rejected_on_401(client, monkeypatch):
+    monkeypatch.setattr(cc_client.requests, "post", lambda *a, **k: _FakeResponse(401))
+    with pytest.raises(CatalystCenterAuthRejected):
+        client._authenticated_session(INSTANCE)
+
+
+def test_auth_rejected_on_403(client, monkeypatch):
+    monkeypatch.setattr(cc_client.requests, "post", lambda *a, **k: _FakeResponse(403))
+    with pytest.raises(CatalystCenterAuthRejected):
+        client._authenticated_session(INSTANCE)
+
+
+def test_auth_connection_error_raises_catalyst_center_error(client, monkeypatch):
+    def fake_post(*a, **k):
+        raise requests.ConnectionError("no route to host")
+
+    monkeypatch.setattr(cc_client.requests, "post", fake_post)
+    with pytest.raises(CatalystCenterError, match="could not reach"):
+        client._authenticated_session(INSTANCE)
+
+
+def test_auth_missing_token_field_raises(client, monkeypatch):
+    monkeypatch.setattr(
+        cc_client.requests, "post", lambda *a, **k: _FakeResponse(200, {})
+    )
+    with pytest.raises(CatalystCenterError, match="Token"):
+        client._authenticated_session(INSTANCE)
+
+
+def test_auth_other_failure_status_raises(client, monkeypatch):
+    monkeypatch.setattr(cc_client.requests, "post", lambda *a, **k: _FakeResponse(500))
+    with pytest.raises(CatalystCenterError):
+        client._authenticated_session(INSTANCE)
+
+
+# --- list_templates / preview / status --------------------------------------
+
+
+def test_list_templates_returns_list_response(client, monkeypatch):
+    _patch_auth_ok(monkeypatch)
+    monkeypatch.setattr(
+        requests.Session,
+        "request",
+        lambda self, method, url, **k: _FakeResponse(200, [{"id": "t1"}]),
+    )
+    assert client.list_templates(INSTANCE) == [{"id": "t1"}]
+
+
+def test_list_templates_unwraps_response_key_when_dict(client, monkeypatch):
+    _patch_auth_ok(monkeypatch)
+    monkeypatch.setattr(
+        requests.Session,
+        "request",
+        lambda self, method, url, **k: _FakeResponse(200, {"response": [{"id": "t2"}]}),
+    )
+    assert client.list_templates(INSTANCE) == [{"id": "t2"}]
+
+
+def test_preview_puts_template_id(client, monkeypatch):
+    _patch_auth_ok(monkeypatch)
+    captured = {}
+
+    def fake_request(self, method, url, **kwargs):
+        captured["method"] = method
+        captured["url"] = url
+        captured["json"] = kwargs.get("json")
+        return _FakeResponse(200, {"cliPreview": "..."})
+
+    monkeypatch.setattr(requests.Session, "request", fake_request)
+    result = client.preview(INSTANCE, "vlan-prune-v3")
+
+    assert captured["method"] == "PUT"
+    assert captured["url"].endswith("/template-programmer/template/preview")
+    assert captured["json"] == {"templateId": "vlan-prune-v3"}
+    assert result == {"cliPreview": "..."}
+
+
+def test_status_gets_deployment_id_in_url(client, monkeypatch):
+    _patch_auth_ok(monkeypatch)
+    captured = {}
+
+    def fake_request(self, method, url, **kwargs):
+        captured["method"] = method
+        captured["url"] = url
+        return _FakeResponse(200, {"status": "SUCCESS"})
+
+    monkeypatch.setattr(requests.Session, "request", fake_request)
+    result = client.status(INSTANCE, "dep-123")
+
+    assert captured["method"] == "GET"
+    assert captured["url"].endswith("/template/deploy/status/dep-123")
+    assert result == {"status": "SUCCESS"}
+
+
+def test_request_raises_catalyst_center_error_on_non_ok(client, monkeypatch):
+    _patch_auth_ok(monkeypatch)
+    monkeypatch.setattr(
+        requests.Session,
+        "request",
+        lambda self, method, url, **k: _FakeResponse(500, text="boom"),
+    )
+    with pytest.raises(CatalystCenterError, match="500"):
         client.status(INSTANCE, "dep-123")
+
+
+def test_request_raises_catalyst_center_error_on_connection_error(client, monkeypatch):
+    _patch_auth_ok(monkeypatch)
+
+    def fake_request(self, method, url, **kwargs):
+        raise requests.ConnectionError("reset")
+
+    monkeypatch.setattr(requests.Session, "request", fake_request)
+    with pytest.raises(CatalystCenterError):
+        client.status(INSTANCE, "dep-123")
+
+
+def test_request_raises_catalyst_center_error_on_non_json_response(client, monkeypatch):
+    _patch_auth_ok(monkeypatch)
+
+    class _BadJsonResponse(_FakeResponse):
+        def json(self):
+            raise ValueError("not json")
+
+    monkeypatch.setattr(
+        requests.Session,
+        "request",
+        lambda self, method, url, **k: _BadJsonResponse(200),
+    )
+    with pytest.raises(CatalystCenterError, match="JSON"):
+        client.status(INSTANCE, "dep-123")
+
+
+# --- deploy (not built - docs/ROADMAP.md M4 entry) --------------------------
+
+
+def test_deploy_raises_naming_the_target_device_gap(client):
+    with pytest.raises(NotImplementedError, match="target-device"):
+        client.deploy(INSTANCE, "vlan-prune-v3")
