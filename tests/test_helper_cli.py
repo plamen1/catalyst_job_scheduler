@@ -45,6 +45,15 @@ def test_list_catalyst_centers_rejects_extra_args():
         parse_argv(["list-catalyst-centers", "extra"])
 
 
+def test_refresh_registry_takes_no_args():
+    assert parse_argv(["refresh-registry"]) == ("refresh-registry", {})
+
+
+def test_refresh_registry_rejects_extra_args():
+    with pytest.raises(UsageError, match="usage: <helper> refresh-registry"):
+        parse_argv(["refresh-registry", "extra"])
+
+
 def test_arm_parses_request_json():
     argv = ["arm", "--request", '{"catalyst_center": "dc-east"}']
     assert parse_argv(argv) == ("arm", {"catalyst_center": "dc-east"})
@@ -100,6 +109,52 @@ def test_main_reports_clean_error_on_missing_registry(tmp_path, monkeypatch):
     monkeypatch.setenv("CATALYST_JOB_REGISTRY", str(tmp_path / "missing.json"))
     exit_code = main(["list-catalyst-centers"])
     assert exit_code == 1
+
+
+# --- refresh-registry wiring (docs/adr/0009) --------------------------------
+
+
+def test_build_context_leaves_netbox_fields_none_when_unset(tmp_path, monkeypatch):
+    for var in (
+        "CATALYST_JOB_NETBOX_INVENTORY",
+        "CATALYST_JOB_NETBOX_AUTH",
+        "CATALYST_JOB_ANSIBLE_COLLECTIONS",
+    ):
+        monkeypatch.delenv(var, raising=False)
+    registry_path = tmp_path / "catalyst_centers.json"
+    registry_path.write_text(json.dumps({"dc-east": _VALID_ENTRY}), encoding="utf-8")
+    ctx = build_context(
+        "refresh-registry", repo_root=tmp_path, registry_path=registry_path
+    )
+    assert ctx.netbox_inventory_path is None
+    assert ctx.netbox_auth_path is None
+    assert ctx.ansible_collections_path is None
+    assert ctx.ansible_inventory_bin == "ansible-inventory"
+
+
+def test_build_context_reads_netbox_paths_from_env(tmp_path, monkeypatch):
+    registry_path = tmp_path / "catalyst_centers.json"
+    registry_path.write_text(json.dumps({"dc-east": _VALID_ENTRY}), encoding="utf-8")
+    monkeypatch.setenv("CATALYST_JOB_NETBOX_INVENTORY", str(tmp_path / "inv.yml"))
+    monkeypatch.setenv("CATALYST_JOB_NETBOX_AUTH", str(tmp_path / "auth.yml"))
+    monkeypatch.setenv(
+        "CATALYST_JOB_ANSIBLE_COLLECTIONS", str(tmp_path / "collections")
+    )
+    ctx = build_context(
+        "refresh-registry", repo_root=tmp_path, registry_path=registry_path
+    )
+    assert ctx.netbox_inventory_path == tmp_path / "inv.yml"
+    assert ctx.netbox_auth_path == tmp_path / "auth.yml"
+    assert ctx.ansible_collections_path == tmp_path / "collections"
+
+
+def test_build_context_sets_registry_path_on_context(tmp_path):
+    registry_path = tmp_path / "catalyst_centers.json"
+    registry_path.write_text(json.dumps({"dc-east": _VALID_ENTRY}), encoding="utf-8")
+    ctx = build_context(
+        "list-catalyst-centers", repo_root=tmp_path, registry_path=registry_path
+    )
+    assert ctx.registry_path == registry_path
 
 
 # --- sudo_user resolution (docs/adr/0008) -----------------------------------

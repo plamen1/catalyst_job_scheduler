@@ -397,6 +397,17 @@ python3 -m venv "$CHECKOUT_DIR/.venv"
 "$CHECKOUT_DIR/.venv/bin/pip" install -r "$CHECKOUT_DIR/requirements.txt" "$CHECKOUT_DIR" -q
 chown -R root:root "$CHECKOUT_DIR/.venv"
 
+# docs/adr/0009 - the one Ansible dependency this tool has, scoped to
+# `refresh-registry` alone. THIS tool's own collections dir, never
+# netauto's shared one (doc 11 §11.2 step 7) - ansible-core itself
+# comes from requirements.txt above, already installed into .venv.
+echo "==> Installing requirements.yml's Galaxy collections (refresh-registry only)"
+if [ -f "$CHECKOUT_DIR/requirements.yml" ]; then
+  "$CHECKOUT_DIR/.venv/bin/ansible-galaxy" collection install \
+    -r "$CHECKOUT_DIR/requirements.yml" -p "$CHECKOUT_DIR/.ansible/collections"
+  chown -R root:root "$CHECKOUT_DIR/.ansible"
+fi
+
 echo "==> Setting ownership on shared/ runtime state ($SHARED_DIR)"
 if id "$SVC_USER" >/dev/null 2>&1; then
   for SHARED_PATH in $SHARED_PATHS; do

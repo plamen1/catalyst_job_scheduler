@@ -1,9 +1,9 @@
 """The fixed verb allowlist (docs/adr/0006 Decision item 5) and the real
-logic behind each verb - the part of the root-mediated helper that's
+logic behind each verb - the part of this tool's helper that's
 actually worth unit-testing, kept independent of argv parsing (cli.py)
-and real subprocess/credential I/O (credential.py, unit_install.py's
-systemctl half) so it can be exercised here with tmp_path directories
-and a fake Catalyst Center client.
+and real subprocess/credential I/O (vault_credential.py, netbox_registry.py,
+unit_install.py's systemctl half) so it can be exercised here with
+tmp_path directories and a fake Catalyst Center client.
 
 Every verb that touches a `catalyst_center` resolves it against
 `cc_registry.py`'s own registry (docs/adr/0007) before it reaches the
@@ -13,6 +13,7 @@ right before use.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -23,7 +24,7 @@ from schema.models import JobRequest
 from scheduling import calendar as sched_calendar
 from scheduling import units as sched_units
 
-from helper import cc_registry
+from helper import cc_registry, netbox_registry
 from helper.cc_client import CatalystCenterAuthRejected, CatalystCenterClient
 from helper.cc_registry import CatalystCenterInstance
 
@@ -35,6 +36,7 @@ ALLOWED_VERBS = (
     "stop",
     "fire",
     "status",
+    "refresh-registry",
 )
 
 # ADR-0002's late-start tolerance, applied here at fire time via
@@ -71,6 +73,24 @@ class HelperContext:
     # loaded once per invocation (cli.py's build_context). Empty for
     # verbs that never touch a catalyst_center at all ("stop").
     registry: Dict[str, CatalystCenterInstance]
+    # docs/adr/0009 - where `registry` was loaded from, so
+    # `refresh-registry` knows where to write the updated file back to.
+    # Only `refresh-registry` reads this; every other verb ignores it.
+    registry_path: Path
+    # docs/adr/0009 - `refresh-registry` only. None for every other
+    # verb (never touched), and for `refresh-registry` itself in any
+    # deployment that hasn't set these up yet - checked explicitly in
+    # `_handle_refresh_registry`, not defaulted to a guessed path here.
+    netbox_inventory_path: Optional[Path] = None
+    netbox_auth_path: Optional[Path] = None
+    ansible_collections_path: Optional[Path] = None
+    ansible_inventory_bin: str = "ansible-inventory"
+    # docs/adr/0009 - decrypts authentication/netbox_auth.yml's own
+    # ansible-vault encryption. Automation-design's shared
+    # /etc/automation-vault/vault-pass (ADR-0005), same value
+    # docs/adr/0008's credential decrypt already reads - not yet wired
+    # there either (M4's job), but refresh-registry needs it today.
+    netbox_vault_pass_path: Optional[Path] = None
 
 
 def dispatch(
@@ -307,6 +327,60 @@ def _handle_status(
     return ctx.cc_client.status(instance, deployment_id)
 
 
+def _handle_refresh_registry(
+    args: Dict[str, Any], *, sudo_user: str, ctx: HelperContext, now: Optional[datetime]
+) -> Dict[str, Any]:
+    """docs/adr/0009 - fetches the current Catalyst Center instance list
+    from NetBox and overwrites `ctx.registry_path` with it. Root-run
+    (it writes a file inside this tool's own root:$ADMIN_GROUP-owned
+    checkout) - same tier as `arm`/`stop`, for the same unrelated-to-
+    credentials reason (file-write privilege, not secret access).
+
+    "Adopt-and-notify", not "hold-until-accepted" (raised, not yet
+    reconsidered, while scoping ADR-0008/0009): a changed `base_url`
+    for an already-known key is applied immediately; the summary this
+    returns is today's only "notice" (M5's Webex/audit forwarding
+    doesn't exist yet). Fails loud and writes NOTHING on any error -
+    `netbox_registry.fetch_registry_from_netbox` raising leaves the
+    existing, already-working registry file untouched.
+    """
+    if ctx.netbox_inventory_path is None or ctx.netbox_auth_path is None:
+        raise HelperError(
+            "refresh-registry is not configured - "
+            "CATALYST_JOB_NETBOX_INVENTORY/CATALYST_JOB_NETBOX_AUTH not set"
+        )
+    try:
+        fetched = netbox_registry.fetch_registry_from_netbox(
+            ctx.netbox_inventory_path,
+            ctx.netbox_auth_path,
+            vault_pass_path=ctx.netbox_vault_pass_path,
+            ansible_inventory_bin=ctx.ansible_inventory_bin,
+            collections_path=ctx.ansible_collections_path,
+        )
+    except netbox_registry.NetboxRefreshError as exc:
+        raise HelperError(str(exc)) from exc
+
+    old_keys = set(ctx.registry)
+    new_keys = set(fetched)
+    added = sorted(new_keys - old_keys)
+    removed = sorted(old_keys - new_keys)
+    changed = sorted(
+        key for key in old_keys & new_keys if ctx.registry[key].base_url != fetched[key]
+    )
+
+    payload = {key: {"base_url": base_url} for key, base_url in sorted(fetched.items())}
+    ctx.registry_path.parent.mkdir(parents=True, exist_ok=True)
+    ctx.registry_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+    return {
+        "status": "refreshed",
+        "added": added,
+        "removed": removed,
+        "changed": changed,
+        "total": len(fetched),
+    }
+
+
 _HANDLERS = {
     "arm": _handle_arm,
     "stop": _handle_stop,
@@ -314,5 +388,6 @@ _HANDLERS = {
     "list-catalyst-centers": _handle_list_catalyst_centers,
     "list-templates": _handle_list_templates,
     "preview": _handle_preview,
+    "refresh-registry": _handle_refresh_registry,
     "status": _handle_status,
 }

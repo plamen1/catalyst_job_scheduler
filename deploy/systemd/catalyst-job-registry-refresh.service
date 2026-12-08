@@ -1,0 +1,27 @@
+# docs/adr/0009 - the only writer of config/catalyst_centers.json
+# after the first manual edit. Runs as root (no User= - writing this
+# file needs root the same way arm/stop do, ADR-0003's own boundary;
+# unrelated to credentials) - no sudo anywhere in this unit's own
+# chain, so it needs no sudoers grant at all, same shape as the
+# fire-time unit after ADR-0008.
+[Unit]
+Description=catalyst_job_scheduler - refresh config/catalyst_centers.json from NetBox
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/automation/catalyst_job_scheduler
+# ansible-inventory must resolve from THIS tool's own venv - never
+# netauto's shared one (doc 11 §11.2 step 7's per-project isolation,
+# docs/adr/0009's own requirements.txt comment).
+Environment=PATH=/opt/automation/catalyst_job_scheduler/.venv/bin:/usr/local/bin:/usr/bin:/bin
+Environment=CATALYST_JOB_REPO=/opt/automation/catalyst_job_scheduler
+Environment=CATALYST_JOB_NETBOX_INVENTORY=/opt/automation/catalyst_job_scheduler/inventories/production/netbox_catalyst_centers.yml
+Environment=CATALYST_JOB_NETBOX_AUTH=/opt/automation/catalyst_job_scheduler/authentication/netbox_auth.yml
+Environment=CATALYST_JOB_ANSIBLE_COLLECTIONS=/opt/automation/catalyst_job_scheduler/.ansible/collections
+# CATALYST_JOB_VAULT_PASS deliberately NOT set - helper/cli.py's own
+# default (automation-design's shared /etc/automation-vault/vault-pass,
+# ADR-0005) is already correct for every real deployment; only a test
+# override would ever need this set explicitly.
+ExecStart=/opt/automation/catalyst_job_scheduler/bin/catalyst-job-helper refresh-registry

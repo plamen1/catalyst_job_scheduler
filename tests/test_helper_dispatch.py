@@ -1,7 +1,10 @@
+import json
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
+from helper import netbox_registry
 from helper.cc_client import CatalystCenterAuthRejected
 from helper.cc_registry import CatalystCenterInstance
 from helper.dispatch import ALLOWED_VERBS, HelperContext, HelperError, dispatch
@@ -47,6 +50,7 @@ def ctx(tmp_path):
         helper_path="/opt/x/bin/catalyst-job-helper",
         cc_client=FakeCCClient(),
         registry={"dc-east": FAKE_INSTANCE},
+        registry_path=tmp_path / "config" / "catalyst_centers.json",
     )
 
 
@@ -87,6 +91,7 @@ def test_allowed_verbs_matches_adr_0006():
         "stop",
         "fire",
         "status",
+        "refresh-registry",
     }
 
 
@@ -409,3 +414,89 @@ def test_status_rejects_if_catalyst_center_removed_after_arm(ctx):
             sudo_user="alice",
             ctx=ctx,
         )
+
+
+# --- refresh-registry (docs/adr/0009) ---------------------------------------
+
+
+def test_refresh_registry_rejects_if_not_configured(ctx):
+    # netbox_inventory_path/netbox_auth_path both None by default.
+    with pytest.raises(HelperError, match="not configured"):
+        dispatch("refresh-registry", {}, sudo_user="root", ctx=ctx)
+
+
+def test_refresh_registry_writes_new_file_and_reports_diff(ctx, monkeypatch):
+    ctx.netbox_inventory_path = Path(
+        "/opt/x/inventories/production/netbox_catalyst_centers.yml"
+    )
+    ctx.netbox_auth_path = Path("/opt/x/authentication/netbox_auth.yml")
+
+    def fake_fetch(inventory_path, auth_vars_path, **kwargs):
+        assert inventory_path == ctx.netbox_inventory_path
+        assert auth_vars_path == ctx.netbox_auth_path
+        return {
+            "dc-east": "https://cc-east.example.com",  # unchanged
+            "dc-west": "https://cc-west.example.com",  # added
+        }
+
+    monkeypatch.setattr(netbox_registry, "fetch_registry_from_netbox", fake_fetch)
+
+    result = dispatch("refresh-registry", {}, sudo_user="root", ctx=ctx)
+
+    assert result == {
+        "status": "refreshed",
+        "added": ["dc-west"],
+        "removed": [],
+        "changed": [],
+        "total": 2,
+    }
+    written = json.loads(ctx.registry_path.read_text(encoding="utf-8"))
+    assert written == {
+        "dc-east": {"base_url": "https://cc-east.example.com"},
+        "dc-west": {"base_url": "https://cc-west.example.com"},
+    }
+
+
+def test_refresh_registry_reports_removed_and_changed(ctx, monkeypatch):
+    ctx.netbox_inventory_path = Path("/opt/x/inv.yml")
+    ctx.netbox_auth_path = Path("/opt/x/auth.yml")
+
+    def fake_fetch(inventory_path, auth_vars_path, **kwargs):
+        return {
+            "dc-east": "https://cc-east-NEW.example.com"
+        }  # base_url changed, dc-west gone
+
+    ctx.registry["dc-west"] = FAKE_INSTANCE  # pretend a second instance existed before
+    monkeypatch.setattr(netbox_registry, "fetch_registry_from_netbox", fake_fetch)
+
+    result = dispatch("refresh-registry", {}, sudo_user="root", ctx=ctx)
+
+    assert result["removed"] == ["dc-west"]
+    assert result["changed"] == ["dc-east"]
+    assert result["added"] == []
+
+
+def test_refresh_registry_raises_on_fetch_failure_and_writes_nothing(
+    ctx, monkeypatch, tmp_path
+):
+    ctx.netbox_inventory_path = Path("/opt/x/inv.yml")
+    ctx.netbox_auth_path = Path("/opt/x/auth.yml")
+    existing_path = tmp_path / "config" / "catalyst_centers.json"
+    existing_path.parent.mkdir(parents=True)
+    existing_path.write_text(
+        '{"dc-east": {"base_url": "https://old.example.com"}}', encoding="utf-8"
+    )
+    ctx.registry_path = existing_path
+
+    def fake_fetch(inventory_path, auth_vars_path, **kwargs):
+        raise netbox_registry.NetboxRefreshError("NetBox unreachable")
+
+    monkeypatch.setattr(netbox_registry, "fetch_registry_from_netbox", fake_fetch)
+
+    with pytest.raises(HelperError, match="NetBox unreachable"):
+        dispatch("refresh-registry", {}, sudo_user="root", ctx=ctx)
+
+    # Untouched - fail loud, no partial/guessed write.
+    assert existing_path.read_text(encoding="utf-8") == (
+        '{"dc-east": {"base_url": "https://old.example.com"}}'
+    )

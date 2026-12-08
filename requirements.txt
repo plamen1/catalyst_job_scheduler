@@ -3,9 +3,7 @@
 # runtime - nothing dev/lint/test-only. See automation-design ADR-0004
 # for why this is a separate file from requirements-dev.txt: that file
 # covers both halves for THIS tool (dev/CI tooling AND this repo's own
-# code - unlike an Ansible-wrapped tool, there's no separate
-# requirements.yml/Galaxy-collection-dependency category here at all,
-# since this tool has no Ansible role).
+# code).
 #
 # Pinned with a floor (>=), not hard-pinned (==) - no real-host version
 # conflict has been found yet (unlike netbox's own requirements.txt,
@@ -13,7 +11,18 @@
 # Revisit if/when one is.
 pydantic>=2,<3
 # helper/vault_credential.py parses ansible-vault's decrypted output
-# (docs/adr/0008) - this tool still has no Ansible role and never will
-# (ADR-0003/0006); PyYAML alone, not ansible-core, is what's needed to
+# (docs/adr/0008) - PyYAML alone, not ansible-core, is what's needed to
 # parse that one YAML blob.
 PyYAML>=6,<7
+# helper/netbox_registry.py shells out to the `ansible-inventory` CLI
+# (docs/adr/0009, tool-owner-directed - consume the real NetBox dynamic
+# inventory plugin as-is, not a hand-rolled REST reimplementation) -
+# ansible-core provides that binary, in THIS tool's own venv, never
+# netauto's shared one (doc 11 §11.2 step 7's per-project isolation).
+# This is a deliberate, scoped exception to "no Ansible role" (ADR-0003/
+# 0006/M7) - every OTHER verb in this tool still has none.
+ansible-core>=2.15,<3
+# requirements.yml's netbox.netbox collection needs this underneath it
+# (same dependency doc 14 §14.9 step 3 already names for the OTHER
+# tools that use that collection).
+pynetbox>=7,<8

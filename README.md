@@ -58,11 +58,20 @@ This tool has **no Ansible role at all** (`docs/adr/0003`, amended by
 `docs/adr/0006`; netauto's own `docs/adr/0001-python-helper-domain-kind.md`
 is what lets it register as a `netauto` domain regardless) — unlike
 `obj_fw_block`/`aws_prefix_update`/`netbox`, there is no
-`cisco.catalystcenter` collection, no `requirements.yml`, no
-`ansible-lint`. All real Catalyst Center API calls are mediated through
-this tool's own root-owned helper (`helper/`), not an Ansible httpapi
-connection — see `docs/ROADMAP.md`'s M4 entry for that client's own
-status (stubbed, M4 not built).
+`cisco.catalystcenter` collection, no `ansible-lint`. All real Catalyst
+Center API calls are mediated through this tool's own helper
+(`helper/`), not an Ansible httpapi connection — see `docs/ROADMAP.md`'s
+M4 entry for that client's own status (stubbed, M4 not built).
+
+**One deliberate, scoped exception** (`docs/adr/0009`, 2026-12-08):
+`refresh-registry` shells out to the real `ansible-inventory` CLI
+against `inventories/production/netbox_catalyst_centers.yml` (a real
+`netbox.netbox.nb_inventory` plugin config) to populate
+`config/catalyst_centers.json` from NetBox — this does add
+`ansible-core`/`requirements.yml`/the `netbox.netbox` collection, but
+only for this one verb, installed into this tool's own `.ansible/`
+tree, never netauto's shared one. Every other verb still has zero
+Ansible dependency.
 
 - **Python 3.10+**, this repo's own `pydantic` dependency
   (`requirements.txt` for the live deployment venv;
@@ -177,6 +186,15 @@ yet (`helper/cc_client.py`'s `NotImplementedCatalystCenterClient`).
 `catalyst_center` against the registry at creation time, not only when
 the job finally fires.
 
+**`refresh-registry` is also real today** (`docs/adr/0009`) — populates
+`config/catalyst_centers.json` from NetBox (`inventories/production/netbox_catalyst_centers.yml`,
+devices with role `net-catalyst-center`). Not reachable through
+`netauto` — it's root-run, triggered only by its own dedicated daily
+timer (`deploy/systemd/catalyst-job-registry-refresh.{timer,service}`),
+the same shape as `fire`'s own unit, for the same reason (writing
+`config/catalyst_centers.json` needs root; this has nothing to do with
+`netauto`/human invocation at all).
+
 ### Service / deploy (M7 — not yet run on any real host)
 
 Requires automation-design's own shared vault-password bootstrap
@@ -204,12 +222,27 @@ git add config/catalyst_center_credentials.yml && git commit   # commit the ENCR
 
 visudo -cf deploy/sudoers.d/netauto-svc    # ALWAYS validate before installing - arm/stop only now (ADR-0008)
 install -m 0440 -o root -g root deploy/sudoers.d/netauto-svc   /etc/sudoers.d/catalyst-job-netauto-svc
-sudo CATALYST_JOB_SCHEDULER_REPO_URL=<url> ./scripts/deploy.sh <tag>   # clones, builds .venv, installs bin/ wrappers
+sudo CATALYST_JOB_SCHEDULER_REPO_URL=<url> ./scripts/deploy.sh <tag>   # clones, builds .venv, installs bin/ wrappers, installs requirements.yml's collections
+
+# Create authentication/netbox_auth.yml - the read-only NetBox token,
+# see authentication/netbox_auth.example.yml for the shape (ADR-0009):
+cp authentication/netbox_auth.example.yml authentication/netbox_auth.yml
+$EDITOR authentication/netbox_auth.yml
+ansible-vault encrypt --vault-password-file /etc/automation-vault/vault-pass \
+    authentication/netbox_auth.yml
+git add authentication/netbox_auth.yml && git commit
+
+sudo cp deploy/systemd/catalyst-job-registry-refresh.service deploy/systemd/catalyst-job-registry-refresh.timer \
+    /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now catalyst-job-registry-refresh.timer
 ```
 
 `deploy/sudoers.d/gnoc-service` no longer exists (`docs/adr/0008`) —
 `fire` runs directly as `gnoc-service`, never through `sudo`, so there
-is nothing for a sudoers grant to authorize.
+is nothing for a sudoers grant to authorize. `refresh-registry`
+(`docs/adr/0009`) needs no sudoers grant either — its own timer runs it
+directly as root.
 
 `scripts/deploy.sh` creates this release's own `.venv` (one per
 project, never shared with `netauto`'s own — doc 11 §11.2 step 7) and
@@ -320,20 +353,31 @@ scheduling/        Recurrence -> OnCalendar= rendering, occurrence math,
                     job-id generation, the two fixed unit-file templates
 jobstore/          audit_log.py, claims.py (the atomic (job_id,
                     occurrence_time) mutex), store.py
-helper/            This tool's helper (docs/adr/0003/0006/0007/0008) -
+helper/            This tool's helper (docs/adr/0003/0006/0007/0008/0009) -
                     dispatch.py (fixed verb allowlist), vault_credential.py
                     (sole ansible-vault decrypt site), tls_policy.py
                     (fixed CA bundle/verify toggle), cc_registry.py
-                    (the non-secret instance registry), unit_install.py,
-                    cc_client.py (M4 not built - stubbed), cli.py -
-                    only arm/stop actually need root now (ADR-0008)
+                    (the non-secret instance registry), netbox_registry.py
+                    (refresh-registry's own ansible-inventory call,
+                    ADR-0009 - the one Ansible dependency in this tool),
+                    unit_install.py, cc_client.py (M4 not built - stubbed),
+                    cli.py - only arm/stop actually need root now
+                    (ADR-0008); refresh-registry needs root too, for an
+                    unrelated reason (ADR-0009)
 config/            catalyst_centers.json (real, non-secret per-instance
-                    registry - ships as {}), catalyst_centers.example.json,
+                    registry - ships as {}, refreshed from NetBox by
+                    refresh-registry), catalyst_centers.example.json,
                     catalyst_center_credentials.yml (real, ansible-vault-
                     encrypted username+password per instance - does not
                     exist until a real instance is provisioned),
                     catalyst_center_credentials.example.yml, tls_policy.json,
                     tls_policy.example.json
+authentication/    netbox_auth.yml (real, ansible-vault-encrypted NetBox
+                    read-only token - does not exist until created,
+                    ADR-0009), netbox_auth.example.yml
+inventories/       production/netbox_catalyst_centers.yml - the real
+                    netbox.netbox.nb_inventory plugin config
+                    refresh-registry runs as-is (ADR-0009)
 netauto_bridge/    The unprivileged netauto <-> helper reshaping layer
                     (M6) - translate.py (pure), cli.py (sudo only for
                     arm/stop, direct invocation for everything else -
@@ -342,11 +386,16 @@ bin/               catalyst-job-helper, catalyst-job-netauto-entrypoint -
                     the two thin wrappers the sudoers grant and
                     netauto's own entry_point actually invoke
 deploy/
-  sudoers.d/        netauto-svc only (arm/stop) - gnoc-service needs no
-                    sudoers grant anymore (ADR-0008)
+  sudoers.d/        netauto-svc only (arm/stop) - gnoc-service/
+                    refresh-registry need no sudoers grant at all
+                    (ADR-0008/0009)
+  systemd/          catalyst-job-registry-refresh.{service,timer} -
+                    refresh-registry's own daily root-run timer (ADR-0009)
 tests/             pytest unit tests for every module above
 scripts/           setup-python-env.sh, deploy.sh, rollback.sh,
                     provision-accounts.sh
+requirements.yml    Galaxy collections (netbox.netbox only, ADR-0009 -
+                    the one Ansible dependency this tool has)
 docs/
   adr/             Architecture Decision Records
   ROADMAP.md        maturity tracked against doc 10's T1-T5
@@ -364,6 +413,7 @@ docs/
 - [docs/adr/0006-authentication-architecture-master-credential-and-helper-mediated-access.md](docs/adr/0006-authentication-architecture-master-credential-and-helper-mediated-access.md)
 - [docs/adr/0007-catalyst-center-instance-registry-and-per-instance-credentials.md](docs/adr/0007-catalyst-center-instance-registry-and-per-instance-credentials.md)
 - [docs/adr/0008-vault-backed-credentials-and-privilege-split-execution.md](docs/adr/0008-vault-backed-credentials-and-privilege-split-execution.md)
+- [docs/adr/0009-netbox-sourced-instance-registry-refresh.md](docs/adr/0009-netbox-sourced-instance-registry-refresh.md)
 - [docs/ROADMAP.md](docs/ROADMAP.md) — maturity tracked against
   [doc 10](https://github.com/plamen1/automation-design/blob/main/docs/10-implementation-roadmap.md)'s
   T1–T5 checkboxes.
