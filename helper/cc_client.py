@@ -47,6 +47,18 @@ STATUS_PATH = "/dna/intent/api/v1/template-programmer/template/deploy/status"
 # `response` envelope - unlike every other endpoint below).
 TEMPLATE_DETAIL_PATH = "/dna/intent/api/v1/template-programmer/template"
 TAG_PATH = "/dna/intent/api/v1/tag"
+# docs/adr/0011 - tool-owner decision, 2026-12-08: `list_templates`
+# only ever returns templates belonging to ONE Catalyst Center project,
+# created specifically for this tool's own use - never every project
+# in the instance. A literal code constant, not a config file,
+# matching the same "hardcode it" phrasing already used for the
+# exactly-one-tag/exactly-one-device rules above - update this once
+# the real project exists and its exact name is confirmed (case-
+# sensitive exact match against each template's own `projectName`
+# field, confirmed present on every entry `list_templates` already
+# gets back - no second "list projects" call needed to resolve a name
+# to an id, since the template list response already carries it).
+TEMPLATE_PROJECT_NAME = "CHANGE-ME-ONCE-PROJECT-EXISTS"
 
 
 class CatalystCenterError(Exception):
@@ -166,12 +178,14 @@ class RequestsCatalystCenterClient:
         tls_policy_path: Path,
         ansible_vault_bin: str = "ansible-vault",
         timeout: float = 30.0,
+        template_project_name: str = TEMPLATE_PROJECT_NAME,
     ) -> None:
         self._vault_pass_path = vault_pass_path
         self._credentials_path = credentials_path
         self._tls_policy_path = tls_policy_path
         self._ansible_vault_bin = ansible_vault_bin
         self._timeout = timeout
+        self._template_project_name = template_project_name
 
     def _authenticated_session(
         self, instance: CatalystCenterInstance
@@ -240,7 +254,17 @@ class RequestsCatalystCenterClient:
         result = self._request(
             session, "GET", instance.base_url.rstrip("/") + LIST_TEMPLATES_PATH
         )
-        return result if isinstance(result, list) else result.get("response", [])
+        templates = result if isinstance(result, list) else result.get("response", [])
+        # docs/adr/0011 - only this one, tool-owner-created project's
+        # own templates, never every project in the instance. Filtered
+        # client-side on the already-confirmed `projectName` field
+        # every entry carries - no separate "list projects" call
+        # needed to resolve a name to an id first.
+        return [
+            template
+            for template in templates
+            if template.get("projectName") == self._template_project_name
+        ]
 
     def preview(
         self, instance: CatalystCenterInstance, template_id: str

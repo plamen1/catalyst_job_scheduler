@@ -189,6 +189,13 @@ returns `[]`). **`list-templates`/`preview`/`status` are real as of
 `docs/adr/0010`** (2026-12-08) — plain `requests` calls against
 Catalyst Center's documented REST API (`helper/cc_client.py`'s
 `RequestsCatalystCenterClient`), untested against a real instance yet.
+**`list-templates` only ever returns one, tool-owner-created Catalyst
+Center project's templates** — never every project in the instance
+(`helper/cc_client.py`'s `TEMPLATE_PROJECT_NAME`, filtered client-side
+on each template's own `projectName` field). Ships as an obvious
+placeholder (`"CHANGE-ME-ONCE-PROJECT-EXISTS"`) until that project
+exists and its exact name is confirmed.
+
 **Target-device resolution is real too, as of `docs/adr/0011`** —
 every template must carry exactly one Catalyst Center tag (confirmed
 via the tool owner's own Postman testing, including tags with
