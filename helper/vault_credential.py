@@ -58,11 +58,24 @@ def decrypt_instance_credential(
     only long enough to hand them to cc_client's real implementation
     (M4).
     """
-    # Fixed argument list, no shell=True, and a scrubbed environment
-    # (only PATH, so the binary itself can be found) - same mitigation
-    # shape as the removed helper/credential.py's own systemd-creds
-    # call, not a gap to silence.
+    # Fixed argument list, no shell=True, and a scrubbed environment -
+    # same mitigation shape as the removed helper/credential.py's own
+    # systemd-creds call, not a gap to silence. HOME/ANSIBLE_LOCAL_TEMP
+    # are passed through ONLY if the caller's own environment already
+    # set them - never defaulted to a shared, world-writable path like
+    # bare `/tmp` ourselves (that's exactly the symlink/race-prone
+    # pattern bandit's B108 check exists to catch). `gnoc-service` has
+    # no home directory (--no-create-home, docs/adr/0003) and systemd
+    # gives it no HOME at all; if a real run ever needs Ansible scratch
+    # space under `~/.ansible/tmp`, set `HOME`/`ANSIBLE_LOCAL_TEMP` to a
+    # real, dedicated, non-shared directory in the systemd unit's own
+    # `Environment=` lines - not invented here. Unverified against a
+    # real host either way (this is `fire`'s first real caller of this
+    # module).
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+    for passthrough_var in ("HOME", "ANSIBLE_LOCAL_TEMP"):
+        if passthrough_var in os.environ:
+            env[passthrough_var] = os.environ[passthrough_var]
     try:
         result = subprocess.run(  # nosec
             [

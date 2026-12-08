@@ -22,13 +22,20 @@ class FakeCCClient:
         self.deploy_result = {"devices": [{"device": "sw1", "status": "success"}]}
         self.deploy_raises = None
         self.templates = [{"id": "vlan-prune-v3"}]
+        self.list_templates_raises = None
         self.preview_result = {"would_change": ["sw1"]}
+        self.preview_raises = None
         self.status_result = {"state": "done"}
+        self.status_raises = None
 
     def list_templates(self, instance):
+        if self.list_templates_raises is not None:
+            raise self.list_templates_raises
         return self.templates
 
     def preview(self, instance, template_id):
+        if self.preview_raises is not None:
+            raise self.preview_raises
         return self.preview_result
 
     def deploy(self, instance, template_id):
@@ -37,6 +44,8 @@ class FakeCCClient:
         return self.deploy_result
 
     def status(self, instance, deployment_id):
+        if self.status_raises is not None:
+            raise self.status_raises
         return self.status_result
 
 
@@ -297,6 +306,34 @@ def test_fire_credential_rejected_writes_credential_invalid_not_completed(ctx):
     assert actions == ["armed", "fired", "credential_invalid"]
 
 
+def test_fire_catch_all_writes_failed_not_credential_invalid(ctx):
+    # M4 follow-up - anything OTHER than a clean auth rejection (a
+    # connection error, a bad credential decrypt, deploy()'s own
+    # not-yet-built NotImplementedError, a plain bug) must still close
+    # the occurrence's audit trail - "fired" was already written.
+    ctx.cc_client.deploy_raises = ConnectionError("no route to host")
+    armed = dispatch(
+        "arm",
+        _arm_payload(
+            recurrence={"frequency": "daily", "time": "02:00", "timezone": "UTC"}
+        ),
+        sudo_user="alice",
+        ctx=ctx,
+    )
+    job_id = armed["job_id"]
+    now = datetime(2027, 1, 1, 2, 0, tzinfo=timezone.utc)
+
+    result = dispatch(
+        "fire", {"job_id": job_id}, sudo_user="gnoc-service", ctx=ctx, now=now
+    )
+
+    assert result["status"] == "failed"
+    events = audit_log.events_for_job(ctx.audit_log_path, job_id)
+    actions = [e["action"] for e in events]
+    assert actions == ["armed", "fired", "failed"]
+    assert events[-1]["detail"] == "no route to host"
+
+
 def test_fire_configuration_error_if_catalyst_center_removed_after_arm(ctx):
     # docs/adr/0007 - the instance existed at arm time but is gone by
     # fire time (removed/renamed in the registry); distinct from
@@ -358,6 +395,16 @@ def test_list_templates_delegates_to_client(ctx):
     assert result == {"templates": [{"id": "vlan-prune-v3"}]}
 
 
+def test_list_templates_wraps_cc_client_failure_as_helper_error(ctx):
+    from helper.cc_client import CatalystCenterError
+
+    ctx.cc_client.list_templates_raises = CatalystCenterError("connection reset")
+    with pytest.raises(HelperError, match="list-templates failed"):
+        dispatch(
+            "list-templates", {"catalyst_center": "dc-east"}, sudo_user="alice", ctx=ctx
+        )
+
+
 def test_preview_requires_both_fields(ctx):
     with pytest.raises(HelperError, match="'template_id' is required"):
         dispatch("preview", {"catalyst_center": "dc-east"}, sudo_user="alice", ctx=ctx)
@@ -383,6 +430,21 @@ def test_preview_delegates_to_client(ctx):
     assert result == {"would_change": ["sw1"]}
 
 
+def test_preview_wraps_cc_client_failure_as_helper_error(ctx):
+    from helper import vault_credential
+
+    ctx.cc_client.preview_raises = vault_credential.CredentialDecryptError(
+        "bad vault pass"
+    )
+    with pytest.raises(HelperError, match="preview failed"):
+        dispatch(
+            "preview",
+            {"catalyst_center": "dc-east", "template_id": "vlan-prune-v3"},
+            sudo_user="alice",
+            ctx=ctx,
+        )
+
+
 def test_status_unknown_job_rejected(ctx):
     with pytest.raises(HelperError, match="no such job"):
         dispatch(
@@ -402,6 +464,20 @@ def test_status_delegates_to_client(ctx):
         ctx=ctx,
     )
     assert result == {"state": "done"}
+
+
+def test_status_wraps_cc_client_failure_as_helper_error(ctx):
+    import requests
+
+    armed = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    ctx.cc_client.status_raises = requests.ConnectionError("reset")
+    with pytest.raises(HelperError, match="status failed"):
+        dispatch(
+            "status",
+            {"job_id": armed["job_id"], "deployment_id": "dep-1"},
+            sudo_user="alice",
+            ctx=ctx,
+        )
 
 
 def test_status_rejects_if_catalyst_center_removed_after_arm(ctx):

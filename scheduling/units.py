@@ -22,10 +22,20 @@ unrelated to credentials). `gnoc-service` joined `vault-readers`
 specifically so this unit can decrypt its own credential without
 crossing a privilege boundary at all - see docs/adr/0008's Consequences
 for what that extends its own reach to. Because this unit no longer
-calls `sudo`, it can set `NoNewPrivileges=true` (doc 14 SS14.10's own
+calls `sudo`, it can set `NoNewPrivileges=true` (doc 14 §14.10's own
 note: a unit whose `ExecStart=` calls `sudo` cannot set this - sudo is
 setuid and NNP blocks exactly the privilege-elevation mechanism it
 depends on; that constraint no longer applies here).
+
+`RuntimeDirectory=`/`HOME=`/`ANSIBLE_LOCAL_TEMP=` (M4 follow-up,
+2026-12-08): `gnoc-service` has no home directory at all
+(--no-create-home, docs/adr/0003), and `ansible-vault` (this unit's
+first real caller of `helper/vault_credential.py`) may need scratch
+space under `~/.ansible/tmp` - unverified either way against a real
+host. `RuntimeDirectory=` is systemd's own mechanism for this: it
+creates `/run/catalyst-job-scheduler`, owned by `gnoc-service`, before
+`ExecStart=` runs, and removes it after - no manual provisioning step,
+no directory that has to exist in advance.
 """
 
 from __future__ import annotations
@@ -88,6 +98,9 @@ Description=catalyst_job_scheduler fire {job_id}
 Type=oneshot
 User=gnoc-service
 NoNewPrivileges=true
+RuntimeDirectory=catalyst-job-scheduler
+Environment=HOME=/run/catalyst-job-scheduler
+Environment=ANSIBLE_LOCAL_TEMP=/run/catalyst-job-scheduler/.ansible-tmp
 ExecStart={helper_path} fire {job_id}
 """
 

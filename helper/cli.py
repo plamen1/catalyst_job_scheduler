@@ -47,7 +47,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 from helper import cc_registry, netbox_registry, vault_credential
-from helper.cc_client import NotImplementedCatalystCenterClient
+from helper.cc_client import RequestsCatalystCenterClient
 from helper.dispatch import HelperContext, HelperError, dispatch
 
 _POSITIONAL_JOB_ID_VERBS = ("fire", "stop")
@@ -109,20 +109,55 @@ _NEEDS_REGISTRY = (
 
 def build_context(verb: str, *, repo_root: Path, registry_path: Path) -> HelperContext:
     # docs/adr/0007 - loaded once per invocation; empty for "stop".
-    # NotImplementedCatalystCenterClient until M4 exists - every other
-    # verb's registry lookup (dispatch.py's own _resolve_instance) still
-    # runs for real against this, even though nothing downstream can
-    # make a live call with the resolved instance yet.
     registry = (
         cc_registry.load_registry(registry_path) if verb in _NEEDS_REGISTRY else {}
     )
-    cc_client = NotImplementedCatalystCenterClient()
 
-    # docs/adr/0009 - only "refresh-registry" uses any of these; every
-    # other verb gets None/the no-op default and never looks at them.
-    # Unset env vars leave the None default, so a deployment that never
-    # configures refresh-registry gets a clean HelperError (dispatch.py's
-    # own check) instead of a guessed, likely-wrong path.
+    # Absolute paths into THIS tool's own venv, not bare names resolved
+    # via PATH - docs/adr/0009 added ansible-core/the netbox.netbox
+    # collection to this venv specifically, but relying on PATH to find
+    # them would break for `fire`'s own systemd unit, which sets no
+    # PATH at all (unlike `refresh-registry`'s own unit, which does).
+    # Still overridable, for tests and for a deployment layout that
+    # genuinely differs.
+    venv_bin = repo_root / ".venv" / "bin"
+    vault_pass_path = Path(
+        os.environ.get("CATALYST_JOB_VAULT_PASS", "/etc/automation-vault/vault-pass")
+    )
+    cc_credentials_path = Path(
+        os.environ.get(
+            "CATALYST_JOB_CREDENTIALS",
+            str(repo_root / "config" / "catalyst_center_credentials.yml"),
+        )
+    )
+    tls_policy_path = Path(
+        os.environ.get(
+            "CATALYST_JOB_TLS_POLICY", str(repo_root / "config" / "tls_policy.json")
+        )
+    )
+    ansible_vault_bin = os.environ.get(
+        "CATALYST_JOB_ANSIBLE_VAULT_BIN", str(venv_bin / "ansible-vault")
+    )
+    ansible_inventory_bin = os.environ.get(
+        "CATALYST_JOB_ANSIBLE_INVENTORY_BIN", str(venv_bin / "ansible-inventory")
+    )
+
+    # M4 - constructed unconditionally (cheap: no file I/O at
+    # construction time, see cc_client.py's own docstring), so there is
+    # no verb-gating needed here to keep `arm`/`stop`/`refresh-registry`
+    # from ever touching the credential/TLS-policy files.
+    cc_client = RequestsCatalystCenterClient(
+        vault_pass_path=vault_pass_path,
+        credentials_path=cc_credentials_path,
+        tls_policy_path=tls_policy_path,
+        ansible_vault_bin=ansible_vault_bin,
+    )
+
+    # docs/adr/0009 - only "refresh-registry" uses these two; every
+    # other verb gets None and never looks at them. Unset env vars
+    # leave the None default, so a deployment that never configures
+    # refresh-registry gets a clean HelperError (dispatch.py's own
+    # check) instead of a guessed, likely-wrong path.
     netbox_inventory_env = os.environ.get("CATALYST_JOB_NETBOX_INVENTORY")
     netbox_auth_env = os.environ.get("CATALYST_JOB_NETBOX_AUTH")
     ansible_collections_env = os.environ.get("CATALYST_JOB_ANSIBLE_COLLECTIONS")
@@ -143,19 +178,11 @@ def build_context(verb: str, *, repo_root: Path, registry_path: Path) -> HelperC
         ansible_collections_path=(
             Path(ansible_collections_env) if ansible_collections_env else None
         ),
-        # docs/adr/0009 - automation-design's existing shared vault-pass
-        # (ADR-0005), the same fixed, fleet-wide path every other
-        # vault-readers consumer already reads - unlike the netbox-
-        # specific paths above, this one has a real, always-correct
-        # default rather than staying None.
-        netbox_vault_pass_path=Path(
-            os.environ.get(
-                "CATALYST_JOB_VAULT_PASS", "/etc/automation-vault/vault-pass"
-            )
-        ),
-        ansible_inventory_bin=os.environ.get(
-            "CATALYST_JOB_ANSIBLE_INVENTORY_BIN", "ansible-inventory"
-        ),
+        vault_pass_path=vault_pass_path,
+        cc_credentials_path=cc_credentials_path,
+        tls_policy_path=tls_policy_path,
+        ansible_vault_bin=ansible_vault_bin,
+        ansible_inventory_bin=ansible_inventory_bin,
     )
 
 
