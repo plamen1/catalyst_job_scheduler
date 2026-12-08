@@ -126,9 +126,11 @@ Ansible dependency.
   (`helper/cc_registry.py`, 2026-12-07,
   [docs/adr/0007](docs/adr/0007-catalyst-center-instance-registry-and-per-instance-credentials.md),
   reshaped 2026-12-08) —
-  ships as `{}` until real instances are known (see
-  `config/catalyst_centers.example.json` for the shape; a NetBox-sourced
-  version of this file is planned but not yet built). TLS verification
+  ships as `{}` until populated for real — automatically, from NetBox,
+  by `refresh-registry` (`docs/adr/0009`, see "Service / deploy"
+  below); never hand-edited (see `config/catalyst_centers.example.json`
+  for the shape it documents, not a template to copy by hand). TLS
+  verification
   (one fixed enterprise CA bundle + a verify toggle, currently `false`
   pending that certificate's installation) is `config/tls_policy.json`
   (`helper/tls_policy.py`, `docs/adr/0008`) — not yet consumed by
@@ -251,16 +253,14 @@ VM itself, as long as whoever pushes isn't the operator-tier group);
 steps 3 onward are on the automation VM, as root:
 
 **1. Fill in the real, non-secret config** — commit all of these
-   together, then push:
+   together, then push. `config/catalyst_centers.json` itself needs NO
+   manual edit here — it ships as `{}` and that's correct as-is; its
+   `base_url` entries are pulled and composed automatically from
+   NetBox by `refresh-registry` (step 5), never hand-typed (ADR-0007/
+   0009 - the whole point of sourcing it from NetBox was to avoid a
+   hand-maintained file going stale):
 
 ```bash
-# config/catalyst_centers.json - one entry per real Catalyst Center
-# instance (base_url only), see config/catalyst_centers.example.json
-# for the shape (ADR-0007, reshaped ADR-0008). Can also be populated
-# later via refresh-registry (step 5) instead of hand-editing - either
-# works, but it has to exist (even as {}) before the first arm/fire.
-$EDITOR config/catalyst_centers.json
-
 # helper/cc_client.py's TEMPLATE_PROJECT_NAME - currently the
 # placeholder "CHANGE-ME-ONCE-PROJECT-EXISTS" (ADR-0011 item 5). Once
 # the dedicated Catalyst Center project exists, set this to its exact,
@@ -270,8 +270,8 @@ $EDITOR config/catalyst_centers.json
 # constant, committed and tagged like any other code change.)
 $EDITOR helper/cc_client.py
 
-git add config/catalyst_centers.json helper/cc_client.py
-git commit -m "Real Catalyst Center registry entry + template project name"
+git add helper/cc_client.py
+git commit -m "Real Catalyst Center template project name"
 git push origin main
 git tag v0.1.0 && git push origin v0.1.0   # first tag for this repo - adjust the version as appropriate
 ```
@@ -283,16 +283,20 @@ git tag v0.1.0 && git push origin v0.1.0   # first tag for this repo - adjust th
 
 ```bash
 # config/catalyst_center_credentials.yml - username+password per
-# instance, under the SAME keys as config/catalyst_centers.json above,
-# see config/catalyst_center_credentials.example.yml for the shape:
+# instance, keyed by that instance's own NetBox device hostname (the
+# SAME key refresh-registry will resolve config/catalyst_centers.json
+# under, ADR-0008's own "key = NetBox device name" decision - you
+# already know this hostname from NetBox itself, no need to have run
+# refresh-registry first to find it out). See
+# config/catalyst_center_credentials.example.yml for the shape:
 cp config/catalyst_center_credentials.example.yml config/catalyst_center_credentials.yml
 $EDITOR config/catalyst_center_credentials.yml
 ansible-vault encrypt --vault-password-file /etc/automation-vault/vault-pass \
     config/catalyst_center_credentials.yml
 
-# authentication/netbox_auth.yml - the read-only NetBox token, only
-# needed if using refresh-registry (step 5) rather than hand-editing
-# the registry; see authentication/netbox_auth.example.yml:
+# authentication/netbox_auth.yml - the read-only NetBox token
+# refresh-registry needs to actually populate config/catalyst_centers.json
+# (step 5) - see authentication/netbox_auth.example.yml:
 cp authentication/netbox_auth.example.yml authentication/netbox_auth.yml
 $EDITOR authentication/netbox_auth.yml
 ansible-vault encrypt --vault-password-file /etc/automation-vault/vault-pass \
@@ -318,10 +322,11 @@ install -m 0440 -o root -g root deploy/sudoers.d/netauto-svc   /etc/sudoers.d/ca
 sudo CATALYST_JOB_SCHEDULER_REPO_URL=<url> ./scripts/deploy.sh v0.1.1   # clones, builds .venv, installs bin/ wrappers + requirements.yml's collections
 ```
 
-**5. If using NetBox-sourced refresh instead of (or in addition to)
-   hand-editing `config/catalyst_centers.json`** — install and enable
-   the timer, or trigger one refresh immediately rather than waiting
-   for its first `03:00` tick:
+**5. Populate `config/catalyst_centers.json` for real** — install and
+   enable the daily timer, then trigger one refresh immediately rather
+   than waiting for its first `03:00` tick (this is the ONLY mechanism
+   that populates the registry's `base_url` entries - see step 1's own
+   note; there is no supported hand-editing path):
 
 ```bash
 sudo cp deploy/systemd/catalyst-job-registry-refresh.service deploy/systemd/catalyst-job-registry-refresh.timer \
