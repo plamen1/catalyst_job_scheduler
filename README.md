@@ -189,13 +189,25 @@ returns `[]`). **`list-templates`/`preview`/`status` are real as of
 `docs/adr/0010`** (2026-12-08) — plain `requests` calls against
 Catalyst Center's documented REST API (`helper/cc_client.py`'s
 `RequestsCatalystCenterClient`), untested against a real instance yet.
-**`fire`'s own live push still fails, loudly, naming the real
-blocker** — `deploy()` needs an explicit target-device list Catalyst
-Center's API requires on every call, and this tool has no decided
-source for it yet (not a generic "M4 not done" message anymore — see
-`docs/adr/0010`'s Still-open section). A failed `fire` now always
-writes a closing `failed` audit event rather than risking an unrecorded
-occurrence. `arm`/`stop` are fully real, and `arm` already rejects an
+**Target-device resolution is real too, as of `docs/adr/0011`** —
+every template must carry exactly one Catalyst Center tag (confirmed
+via the tool owner's own Postman testing, including tags with
+`dynamicRules`), which must resolve to exactly one device with
+`reachabilityStatus: "Reachable"` (hardcoded for v1 — offline devices
+are never eligible, multiple online devices is rejected, not
+expanded-to, until a later decision). **`arm` now makes this same
+live call too** — a template with no tag, or a tag that doesn't
+resolve cleanly, is rejected the moment an operator picks it, not
+discovered at the job's first scheduled occurrence (a genuinely new
+dependency: `arm` now needs Catalyst Center reachable to create a job
+at all). **`fire`'s own live push still fails, loudly** — the device
+is resolved and validated for real now; only the deploy POST itself
+(exact `targetInfo` shape, `forcePushTemplate`'s confirmed semantics)
+and the async poll loop remain unbuilt (see `docs/adr/0011`'s
+Still-open section). A rejected guardrail now writes a dedicated
+`rejected` audit event (with `guard` naming which one); anything else
+still writes the `failed` catch-all rather than risking an unrecorded
+occurrence. `stop` is fully real, and `arm` already rejects an
 unknown `catalyst_center` against the registry at creation time, not
 only when the job finally fires.
 
@@ -334,13 +346,18 @@ why.
 ## Audit log
 
 **Built (M2/M3)**, real for `armed`/`stopped`/`fired`/`missed`/
-`completed`/`credential_invalid`/`configuration_error`/`failed` — see
+`completed`/`rejected`/`credential_invalid`/`configuration_error`/
+`failed` — see
 [docs/adr/0002-no-catchup-firing-on-missed-window.md](docs/adr/0002-no-catchup-firing-on-missed-window.md)
-and its ADR-0004/0005/0006/0007/0010 amendments for the full event
-vocabulary. `failed` (ADR-0010) is `fire`'s own catch-all for anything
-else that can go wrong after `fired` is written (a bad credential
-decrypt, a connection error, `deploy()`'s own not-yet-built error) -
-distinct from `credential_invalid` (a clean auth rejection) and
+and its ADR-0004/0005/0006/0007/0010/0011 amendments for the full
+event vocabulary. `rejected` (ADR-0011, real as of this change) is a
+KNOWN, anticipated guardrail — no tag on the template, an ambiguous
+tag, zero or multiple online devices under it — with `guard` naming
+which one. `failed` (ADR-0010) is `fire`'s own separate catch-all for
+anything else that can go wrong after `fired` is written (a bad
+credential decrypt, a connection error, the deploy POST/poll's own
+not-yet-built piece) - distinct from `rejected` (a known guardrail),
+`credential_invalid` (a clean auth rejection), and
 `configuration_error` (the instance itself vanished).
 Written to `var/audit_log.jsonl` (`jobstore/audit_log.py`, doc 13's
 fixed schema — not `output_files/`, this tool has no Ansible role or
@@ -377,10 +394,11 @@ helper/            This tool's helper (docs/adr/0003/0006/0007/0008/0009) -
                     (the non-secret instance registry), netbox_registry.py
                     (refresh-registry's own ansible-inventory call,
                     ADR-0009 - the one Ansible dependency in this tool),
-                    unit_install.py, cc_client.py (M4, ADR-0010 - plain
-                    requests against Catalyst Center's REST API;
-                    list-templates/preview/status real, deploy() blocked
-                    on an undecided target-device source), cli.py - only
+                    unit_install.py, cc_client.py (M4, ADR-0010/0011 -
+                    plain requests against Catalyst Center's REST API;
+                    list-templates/preview/status real, device
+                    resolution via template tags real, deploy() blocked
+                    on the actual deploy POST/poll only), cli.py - only
                     arm/stop actually need root now (ADR-0008);
                     refresh-registry needs root too, for an unrelated
                     reason (ADR-0009)
@@ -435,6 +453,7 @@ docs/
 - [docs/adr/0008-vault-backed-credentials-and-privilege-split-execution.md](docs/adr/0008-vault-backed-credentials-and-privilege-split-execution.md)
 - [docs/adr/0009-netbox-sourced-instance-registry-refresh.md](docs/adr/0009-netbox-sourced-instance-registry-refresh.md)
 - [docs/adr/0010-m4-catalyst-center-http-client.md](docs/adr/0010-m4-catalyst-center-http-client.md)
+- [docs/adr/0011-template-tag-required-single-device-hardcode.md](docs/adr/0011-template-tag-required-single-device-hardcode.md)
 - [docs/ROADMAP.md](docs/ROADMAP.md) — maturity tracked against
   [doc 10](https://github.com/plamen1/automation-design/blob/main/docs/10-implementation-roadmap.md)'s
   T1–T5 checkboxes.

@@ -11,22 +11,25 @@ crash mid-push apart from success; `completed` carries the per-device
 outcome ADR-0003 planned), `missed` (ADR-0002, late-start guard or
 sweep), `expired` (ADR-0004, `end_date` passed), `stopped` (ADR-0004's
 `stop` command - carries both the job's original `requester` and a
-separate `stopped_by`), `rejected` (this module's own addition, for
-M4's switch-count-cap/deny-list guardrail rejections - `guard` names
-which one, matching house convention: doc 13's `--msgid` is always the
-record's own `action`), `credential_invalid` (ADR-0006, a rejected
-fire-time auth call), `configuration_error` (ADR-0007, `fire` found no
-registry entry for the job's own `catalyst_center` - the instance was
-removed/renamed between `arm` and `fire`; same fail-loud, never-retried
-discipline as `credential_invalid`, just a config-drift cause instead of
-a credential-rotation one), `failed` (M4's own catch-all in
-`_handle_fire` - any OTHER failure reaching the live Catalyst Center
-call after `fired` was already written: a bad credential decrypt, a
-malformed TLS policy, a connection/timeout error, an unparseable
-response, or `deploy()`'s own not-yet-built error while the target-
-device source is still undecided. Distinct from `credential_invalid`
-(a clean auth rejection) and `configuration_error` (the instance itself
-vanished) - this is "something else went wrong," never retried either).
+separate `stopped_by`), `rejected` (real as of ADR-0011 - `fire`'s
+`TargetResolutionRejected` catch, `guard` naming which one: no tag on
+the template, more than one tag, zero online devices under its tag, or
+more than one - `cc_client.TargetResolutionRejected`'s own docstring
+has the full list; matching house convention, doc 13's `--msgid` is
+always the record's own `action`), `credential_invalid` (ADR-0006, a
+rejected fire-time auth call), `configuration_error` (ADR-0007, `fire`
+found no registry entry for the job's own `catalyst_center` - the
+instance was removed/renamed between `arm` and `fire`; same fail-loud,
+never-retried discipline as `credential_invalid`, just a config-drift
+cause instead of a credential-rotation one), `failed` (ADR-0010's own
+catch-all in `_handle_fire` - any OTHER failure reaching the live
+Catalyst Center call after `fired` was already written: a bad
+credential decrypt, a malformed TLS policy, a connection/timeout error,
+an unparseable response, or `deploy()`'s own not-yet-built deploy-POST/
+poll step. Distinct from `credential_invalid` (a clean auth rejection),
+`configuration_error` (the instance itself vanished), and `rejected`
+(a known, anticipated guardrail) - this is "something else went
+wrong," never retried either).
 """
 
 from __future__ import annotations

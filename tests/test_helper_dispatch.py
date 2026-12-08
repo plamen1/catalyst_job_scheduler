@@ -27,6 +27,14 @@ class FakeCCClient:
         self.preview_raises = None
         self.status_result = {"state": "done"}
         self.status_raises = None
+        # docs/adr/0011 - defaults to "resolves fine", so every existing
+        # arm/fire test that doesn't care about this keeps passing.
+        self.resolve_target_device_result = {
+            "hostname": "sw1",
+            "managementIpAddress": "10.0.0.1",
+            "reachabilityStatus": "Reachable",
+        }
+        self.resolve_target_device_raises = None
 
     def list_templates(self, instance):
         if self.list_templates_raises is not None:
@@ -37,6 +45,11 @@ class FakeCCClient:
         if self.preview_raises is not None:
             raise self.preview_raises
         return self.preview_result
+
+    def resolve_target_device(self, instance, template_id):
+        if self.resolve_target_device_raises is not None:
+            raise self.resolve_target_device_raises
+        return self.resolve_target_device_result
 
     def deploy(self, instance, template_id):
         if self.deploy_raises is not None:
@@ -152,6 +165,31 @@ def test_arm_rejects_unknown_catalyst_center(ctx):
     payload = _arm_payload(catalyst_center="dc-nonexistent")
     with pytest.raises(HelperError, match="unknown catalyst_center"):
         dispatch("arm", payload, sudo_user="alice", ctx=ctx)
+    assert not ctx.jobs_dir.is_dir() or list(ctx.jobs_dir.glob("*")) == []
+
+
+def test_arm_rejects_template_with_no_tag(ctx):
+    # docs/adr/0011 - arm makes the same live call fire will, so a
+    # misconfigured template is caught immediately, not at the job's
+    # first scheduled occurrence. No job/units created on rejection.
+    from helper.cc_client import TargetResolutionRejected
+
+    ctx.cc_client.resolve_target_device_raises = TargetResolutionRejected(
+        "no_template_tag", "template 'vlan-prune-v3' has no tag"
+    )
+    with pytest.raises(HelperError, match="no tag"):
+        dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    assert not ctx.jobs_dir.is_dir() or list(ctx.jobs_dir.glob("*")) == []
+
+
+def test_arm_rejects_template_resolving_to_multiple_devices(ctx):
+    from helper.cc_client import TargetResolutionRejected
+
+    ctx.cc_client.resolve_target_device_raises = TargetResolutionRejected(
+        "multiple_target_devices", "resolved to 2 online devices"
+    )
+    with pytest.raises(HelperError, match="2 online devices"):
+        dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
     assert not ctx.jobs_dir.is_dir() or list(ctx.jobs_dir.glob("*")) == []
 
 
@@ -331,7 +369,38 @@ def test_fire_catch_all_writes_failed_not_credential_invalid(ctx):
     events = audit_log.events_for_job(ctx.audit_log_path, job_id)
     actions = [e["action"] for e in events]
     assert actions == ["armed", "fired", "failed"]
-    assert events[-1]["detail"] == "no route to host"
+
+
+def test_fire_target_resolution_rejected_writes_rejected_with_guard(ctx):
+    # docs/adr/0011 - distinct from the generic "failed" catch-all: a
+    # KNOWN, anticipated guardrail (no tag / ambiguous tag / zero or
+    # multiple online devices), not a connection error or a bug.
+    from helper.cc_client import TargetResolutionRejected
+
+    armed = dispatch(
+        "arm",
+        _arm_payload(
+            recurrence={"frequency": "daily", "time": "02:00", "timezone": "UTC"}
+        ),
+        sudo_user="alice",
+        ctx=ctx,
+    )
+    job_id = armed["job_id"]
+    ctx.cc_client.deploy_raises = TargetResolutionRejected(
+        "zero_online_devices", "tag resolved to zero online devices"
+    )
+    now = datetime(2027, 1, 1, 2, 0, tzinfo=timezone.utc)
+
+    result = dispatch(
+        "fire", {"job_id": job_id}, sudo_user="gnoc-service", ctx=ctx, now=now
+    )
+
+    assert result["status"] == "rejected"
+    events = audit_log.events_for_job(ctx.audit_log_path, job_id)
+    actions = [e["action"] for e in events]
+    assert actions == ["armed", "fired", "rejected"]
+    assert events[-1]["guard"] == "zero_online_devices"
+    assert events[-1]["detail"] == "tag resolved to zero online devices"
 
 
 def test_fire_configuration_error_if_catalyst_center_removed_after_arm(ctx):

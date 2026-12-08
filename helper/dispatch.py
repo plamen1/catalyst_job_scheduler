@@ -31,6 +31,7 @@ from helper.cc_client import (
     CatalystCenterAuthRejected,
     CatalystCenterClient,
     CatalystCenterError,
+    TargetResolutionRejected,
 )
 from helper.cc_registry import CatalystCenterInstance
 
@@ -199,7 +200,19 @@ def _handle_arm(
     # docs/adr/0007 - reject an unknown catalyst_center at arm time, not
     # only when the job finally fires. No side effect yet (no job
     # created, no audit event) if this rejects.
-    _resolve_instance(ctx, request.catalyst_center)
+    instance = _resolve_instance(ctx, request.catalyst_center)
+
+    # docs/adr/0011 - reject at arm time if the chosen template can't
+    # resolve to exactly one online device (no tag, more than one tag,
+    # zero or more than one online device under its tag) - the same
+    # live call `fire` will make later, run here too so a misconfigured
+    # template/tag is caught immediately, not discovered at the job's
+    # first scheduled occurrence. This is a NEW dependency: arm now
+    # needs Catalyst Center reachable to create a job at all, which it
+    # never did before - deliberate, not an accident.
+    _call_cc_client(
+        "arm", ctx.cc_client.resolve_target_device, instance, request.template_id
+    )
 
     job_id = sched_units.generate_job_id()
     try:
@@ -315,6 +328,24 @@ def _handle_fire(
             detail=str(exc),
         )
         return {"job_id": job_id, "status": "credential_invalid"}
+    except TargetResolutionRejected as exc:
+        # docs/adr/0011 - a KNOWN, anticipated guardrail (no tag,
+        # ambiguous tag, zero/multiple online devices) rejected this,
+        # not a connection error or a bug - distinct from both
+        # `credential_invalid` (an auth rejection) and the catch-all
+        # `failed` below. Reuses `rejected`/`guard`, already reserved
+        # in jobstore/audit_log.py's own docstring for exactly this
+        # ("M4's switch-count-cap/deny-list guardrail rejections").
+        audit_log.append_event(
+            ctx.audit_log_path,
+            action=audit_log.ACTION_REJECTED,
+            job_id=job_id,
+            requester=request.requester,
+            occurrence_time=occurrence_key,
+            guard=exc.guard,
+            detail=str(exc),
+        )
+        return {"job_id": job_id, "status": "rejected"}
     except Exception as exc:  # noqa: BLE001 - deliberate, see below
         # `fired` has ALREADY been written above - letting ANYTHING
         # else escape here (a bad credential decrypt, a malformed TLS

@@ -12,7 +12,11 @@
   ADR's own Status line never named item 7 as something it touched.
   Noted here, now that this build is the first thing to actually wire
   `tls_policy.json` into a real call; ADR-0007's body is left as the
-  original record.
+  original record. **Same day:** the target-device source this ADR's
+  own "Still open" section left unresolved is answered by
+  [ADR-0011](0011-template-tag-required-single-device-hardcode.md) -
+  Catalyst Center's own per-template tags, confirmed via the tool
+  owner's Postman testing.
 - **Date:** 2026-12-08.
 - **Owner:** see README.md's own Owner section (TODO once assigned).
 

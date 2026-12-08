@@ -41,6 +41,12 @@ LIST_TEMPLATES_PATH = "/dna/intent/api/v1/template-programmer/template"
 PREVIEW_PATH = "/dna/intent/api/v1/template-programmer/template/preview"
 DEPLOY_PATH = "/dna/intent/api/v2/template-programmer/template/deploy"
 STATUS_PATH = "/dna/intent/api/v1/template-programmer/template/deploy/status"
+# docs/adr/0011 - confirmed against a real instance via the tool
+# owner's own Postman testing, not guessed: GET .../template/{id}
+# returns the template's own `tags` field directly (flat body, no
+# `response` envelope - unlike every other endpoint below).
+TEMPLATE_DETAIL_PATH = "/dna/intent/api/v1/template-programmer/template"
+TAG_PATH = "/dna/intent/api/v1/tag"
 
 
 class CatalystCenterError(Exception):
@@ -61,12 +67,47 @@ class CatalystCenterAuthRejected(CatalystCenterError):
     """
 
 
+class TargetResolutionRejected(CatalystCenterError):
+    """docs/adr/0011 - a KNOWN, anticipated guardrail rejected this
+    template/device combination (not a connection error, not a bug) -
+    `guard` names which one, matching `jobstore/audit_log.py`'s own
+    `rejected` action vocabulary (`guard` field, already reserved for
+    exactly this: "M4's switch-count-cap/deny-list guardrail
+    rejections"). Four guards, all raised by
+    `RequestsCatalystCenterClient.resolve_target_device`:
+      - "no_template_tag" - the template has no tag at all. Tool-owner
+        decision (2026-12-08): every template MUST have exactly one
+        tag; this is the enforcement of that, not an edge case to work
+        around.
+      - "ambiguous_template_tag" - the template has more than one tag;
+        which one determines the device isn't decidable, so this
+        refuses rather than guessing.
+      - "zero_online_devices" - the tag resolved to zero devices with
+        `reachabilityStatus == "Reachable"` (confirmed field name, same
+        Postman testing) - an offline device needs a human to fix it
+        manually, never retried automatically here.
+      - "multiple_target_devices" - the tag resolved to more than one
+        online device. Hardcoded to reject (tool-owner decision,
+        2026-12-08): v1's intent is execution against exactly one
+        device per template on a recurring schedule; expanding to
+        multiple is a deliberate future decision, not something this
+        silently allows by accident.
+    """
+
+    def __init__(self, guard: str, message: str) -> None:
+        super().__init__(message)
+        self.guard = guard
+
+
 class CatalystCenterClient(Protocol):
     """Every live Catalyst Center call this tool ever makes, and no
     others - docs/adr/0006 Decision item 5's fixed verb allowlist,
     mirrored here (minus `list-catalyst-centers`, see `cc_registry.py`)
     as a fixed method set. No generic "make an arbitrary CC API call"
-    passthrough exists anywhere in this interface.
+    passthrough exists anywhere in this interface. `resolve_target_device`
+    (docs/adr/0011) is the one addition that isn't itself a top-level
+    CLI verb - it's used by both `arm` (validation only, result
+    discarded) and `deploy` (the real device to push to).
     """
 
     def list_templates(
@@ -74,6 +115,10 @@ class CatalystCenterClient(Protocol):
     ) -> List[Dict[str, Any]]: ...
 
     def preview(
+        self, instance: CatalystCenterInstance, template_id: str
+    ) -> Dict[str, Any]: ...
+
+    def resolve_target_device(
         self, instance: CatalystCenterInstance, template_id: str
     ) -> Dict[str, Any]: ...
 
@@ -212,20 +257,85 @@ class RequestsCatalystCenterClient:
             json={"templateId": template_id},
         )
 
+    def resolve_target_device(
+        self, instance: CatalystCenterInstance, template_id: str
+    ) -> Dict[str, Any]:
+        """docs/adr/0011 - the one, hardcoded-to-exactly-one target
+        device for `template_id`: its tag's own online membership.
+        Used by `arm` (to reject a misconfigured template immediately,
+        before a job is ever created) and by `deploy` (to get the real
+        device to push to) - same method, same rules, both times.
+        """
+        session = self._authenticated_session(instance)
+        template = self._request(
+            session,
+            "GET",
+            instance.base_url.rstrip("/") + f"{TEMPLATE_DETAIL_PATH}/{template_id}",
+        )
+        tags = template.get("tags") or []
+        if not tags:
+            raise TargetResolutionRejected(
+                "no_template_tag",
+                f"template {template_id!r} has no tag - every template must "
+                "have exactly one tag to resolve its target device (docs/adr/0011)",
+            )
+        if len(tags) > 1:
+            raise TargetResolutionRejected(
+                "ambiguous_template_tag",
+                f"template {template_id!r} has {len(tags)} tags - exactly one "
+                "is required to resolve its target device unambiguously",
+            )
+        tag = tags[0]
+
+        members_result = self._request(
+            session,
+            "GET",
+            instance.base_url.rstrip("/") + f"{TAG_PATH}/{tag['id']}/member",
+            params={"memberType": "networkdevice"},
+        )
+        members = (
+            members_result
+            if isinstance(members_result, list)
+            else members_result.get("response", [])
+        )
+        online = [d for d in members if d.get("reachabilityStatus") == "Reachable"]
+        if not online:
+            raise TargetResolutionRejected(
+                "zero_online_devices",
+                f"tag {tag['name']!r} (template {template_id!r}) resolved to "
+                "zero online devices - an offline device needs a human fix, "
+                "never retried automatically",
+            )
+        if len(online) > 1:
+            raise TargetResolutionRejected(
+                "multiple_target_devices",
+                f"tag {tag['name']!r} (template {template_id!r}) resolved to "
+                f"{len(online)} online devices - exactly one is required "
+                "(hardcoded, docs/adr/0011 - v1's intent is one device per "
+                "template)",
+            )
+        return online[0]
+
     def deploy(
         self, instance: CatalystCenterInstance, template_id: str
     ) -> Dict[str, Any]:
-        # Deliberately not built yet - Catalyst Center's deploy v2 API
-        # requires an explicit `targetInfo` device list on every call
-        # (ROADMAP's 2026-12-02 research); this tool has no decided
-        # source for that list (raised 2026-12-08, not yet answered).
-        # Raising here, not guessing a device list, is the point -
-        # `_handle_fire`'s own catch-all records this as a clean
-        # `failed` audit event rather than a silent no-op or a wrong
-        # push to the wrong devices.
+        # Real as of docs/adr/0011 - raises TargetResolutionRejected
+        # (a known, anticipated guardrail, mapped to the `rejected`
+        # audit action) if the template/device setup is wrong.
+        self.resolve_target_device(instance, template_id)
+        # Still not built: the actual deploy POST (targetInfo's exact
+        # field shape, forcePushTemplate's confirmed semantics) and the
+        # taskId -> deploymentId -> poll-to-terminal-state flow -
+        # neither has been exercised against a real deploy call yet
+        # (the tool owner's own Postman testing so far covers lookups,
+        # not the push itself). Raising here, not guessing those
+        # shapes, is the point - `_handle_fire`'s own catch-all records
+        # this as a clean `failed` audit event, not a silent no-op or a
+        # malformed push.
         raise NotImplementedError(
-            "deploy() needs a target-device source (targetInfo) - not yet "
-            "decided, see catalyst_job_scheduler/docs/ROADMAP.md's M4 entry"
+            "deploy() target device resolved, but the deploy POST + async "
+            "poll itself is not yet built - see catalyst_job_scheduler/"
+            "docs/ROADMAP.md's M4 entry"
         )
 
     def status(
