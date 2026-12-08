@@ -1,0 +1,22 @@
+---
+plugin: netbox.netbox.nb_inventory
+api_endpoint: https://netbox.corp.suth.com
+token: "{{netbox_corp_api_token}}"
+validate_certs: false
+config_context: false
+group_names_raw: true
+group_by:
+  - sites
+  - tags
+  - manufacturers
+device_query_filters:
+ - has_primary_ip: 'true'
+ - status: 'active'
+
+query_filters:
+  - role: 'net-catalyst-center'
+compose:
+  ansible_network_os: tags[0].slug
+  role: role.slug
+  proxy: tags[2].slug
+  base_url: custom_fields.cf_field_base_url
