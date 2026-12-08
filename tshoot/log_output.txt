@@ -9,3 +9,632 @@ grant capabilities this account has no business holding."
 Technically the users that wil run as gnoc-service are the same ones that would be part of netauto-operators that could run aws_prefix project.
 Do we still keep the separation between them ?
  #(END)Question about the gnoc-service account#
+https://{{cc-ntt}}/dna/intent/api/v1/template-programmer/template/8b8430fa-d2fb-4b6f-833c-ec32b40cad79
+{
+    "name": "Copy of inmum-rel-5fdc-test-VLAN-Change_1793207960876",
+    "description": "",
+    "tags": [],
+    "author": "netserve",
+    "deviceTypes": [
+        {
+            "productFamily": "Switches and Hubs",
+            "productSeries": "Cisco Catalyst 9200 Series Switches",
+            "productType": "Cisco Catalyst 9200 Switch Stack"
+        }
+    ],
+    "softwareType": "IOS-XE",
+    "softwareVariant": "XE",
+    "templateContent": "int gi1/0/45\ndescription \"Test Catalyst Later execution2\"",
+    "templateParams": [],
+    "rollbackTemplateParams": [],
+    "composite": false,
+    "containingTemplates": [],
+    "language": "JINJA",
+    "id": "8b8430fa-d2fb-4b6f-833c-ec32b40cad79",
+    "customParamsOrder": false,
+    "createTime": 1793207967214,
+    "lastUpdateTime": 1796638452057,
+    "latestVersionTime": 1794243413664,
+    "projectName": "VLAN Change Access Ports",
+    "projectId": "efc71edb-1aa4-4104-81c0-93eeef229743",
+    "parentTemplateId": "8b8430fa-d2fb-4b6f-833c-ec32b40cad79",
+    "validationErrors": {
+        "templateErrors": [],
+        "rollbackTemplateErrors": [],
+        "templateId": "8b8430fa-d2fb-4b6f-833c-ec32b40cad79",
+        "templateVersion": null
+    },
+    "noOfConflicts": 0,
+    "documentDatabase": false,
+    "projectAssociated": true
+}
+https://{{cc-ntt}}/dna/intent/api/v1/templates/8b8430fa-d2fb-4b6f-833c-ec32b40cad79/networkProfilesForSites
+{
+    "response": [
+        {
+            "id": "db277dab-24b1-414c-9759-c4ebcf3aea38",
+            "name": "inmum-rel-5fdc-test-VLAN-Change-Profile"
+        }
+    ],
+    "version": "1.0"
+}
+https://{{cc-ntt}}/dna/intent/api/v1/projects/efc71edb-1aa4-4104-81c0-93eeef229743
+{
+    "response": {
+        "name": "VLAN Change Access Ports",
+        "description": "This project is for VLAN changes for specific ports on specifica access switches for Programs that are sharing the same workspace",
+        "projectId": "efc71edb-1aa4-4104-81c0-93eeef229743",
+        "lastUpdateTime": 1793206862977
+    },
+    "version": "1.0"
+}
+https://{{cc-ntt}}/dna/intent/api/v1/site-member/782b987f-2f0b-4487-8ee6-7c34c17ce363/member?memberType=networkdevice
+{
+    "response": [
+        {
+            "instanceUuid": "2a979201-8f45-467e-82ea-51c85b97f952",
+            "instanceId": 545910365,
+            "authEntityId": 545910365,
+            "authEntityClass": -927529445,
+            "instanceTenantId": "6a3e722a22c9fe58e0227e42",
+            "deployPending": "NONE",
+            "instanceVersion": 0,
+            "apManagerInterfaceIp": "",
+            "associatedWlcIp": "",
+            "bootDateTime": "2026-12-07 11:04:52",
+            "collectionInterval": "Global Default",
+            "collectionIntervalValue": "24:00:00",
+            "collectionStatus": "Managed",
+            "collectionTier": "Not Applicable",
+            "description": "Cisco IOS Software [IOSXE], Catalyst L3 Switch Software (CAT9K_LITE_IOSXE), Version 17.15.6, RELEASE SOFTWARE (fc2) Technical Support: http://www.cisco.com/techsupport Copyright (c) 1986-2026 by Cisco Systems, Inc. Compiled Wed 22-Jul-26 03:17 by mcpre",
+            "deviceSupportLevel": "Supported",
+            "dnsResolvedManagementAddress": "10.111.1.250",
+            "family": "Switches and Hubs",
+            "hostname": "inmum-rel-5fdc-test-sw01.corp.suth.com",
+            "interfaceCount": "0",
+            "inventoryStatusDetail": "<status><general code=\"SUCCESS\"/></status>",
+            "lastDeviceResyncStartTime": "2026-12-08 07:03:00",
+            "lastManagedResyncReasons": "Periodic",
+            "lastUpdateTime": 1796713432417,
+            "lastUpdated": "2026-12-08 07:03:52",
+            "lineCardCount": "0",
+            "lineCardId": "",
+            "macAddress": "d0:09:c8:40:37:80",
+            "managedAtleastOnce": false,
+            "managementIpAddress": "10.111.1.250",
+            "managementState": "Managed",
+            "memorySize": "NA",
+            "paddedMgmtIpAddress": " 10.111.  1.250",
+            "pendingSyncRequestsCount": "0",
+            "platformId": "C9200-48P",
+            "reachabilityFailureReason": "",
+            "reachabilityStatus": "Reachable",
+            "reasonsForDeviceResync": "Periodic",
+            "reasonsForPendingSyncRequests": "",
+            "role": "ACCESS",
+            "roleSource": "AUTO",
+            "serialNumber": "FOC26468969",
+            "series": "Cisco Catalyst 9200 Series Switches",
+            "snmpContact": "",
+            "snmpLocation": "",
+            "softwareType": "IOS-XE",
+            "softwareVersion": "17.15.6",
+            "syncRequestedByApp": "",
+            "tagCount": "0",
+            "type": "Cisco Catalyst 9200 Switch Stack",
+            "upTime": "19:59:27.87",
+            "uptimeSeconds": 93497,
+            "vendor": "Cisco",
+            "displayName": "545910365"
+        }
+    ],
+    "version": "1.0"
+}
+https://{{cc-ntt}}/dna/intent/api/v1/tag/09a1edb5-159b-44f9-82c2-fb97dd2ebb72
+{
+    "response": {
+        "dynamicRules": [
+            {
+                "memberType": "networkdevice",
+                "rules": {
+                    "operation": "ILIKE",
+                    "name": "hostname",
+                    "value": "%inmum-rel-5fdc-test%"
+                }
+            }
+        ],
+        "systemTag": false,
+        "description": "Testing Tags for automated population of switches for specific cli templates provision",
+        "name": "VLAN-CHANGE-switchY-siteX",
+        "instanceTenantId": "6a3e722a22c9fe58e0227e42",
+        "id": "09a1edb5-159b-44f9-82c2-fb97dd2ebb72"
+    },
+    "version": "1.0"
+}
+https://{{cc-ntt}}/dna/intent/api/v1/tag/09a1edb5-159b-44f9-82c2-fb97dd2ebb72/member?memberType=networkdevice
+{
+    "response": [
+        {
+            "instanceUuid": "2a979201-8f45-467e-82ea-51c85b97f952",
+            "instanceId": 545910365,
+            "authEntityId": 545910365,
+            "authEntityClass": -927529445,
+            "instanceTenantId": "6a3e722a22c9fe58e0227e42",
+            "deployPending": "NONE",
+            "instanceVersion": 0,
+            "apManagerInterfaceIp": "",
+            "associatedWlcIp": "",
+            "bootDateTime": "2026-12-07 11:04:52",
+            "collectionInterval": "Global Default",
+            "collectionIntervalValue": "24:00:00",
+            "collectionStatus": "Managed",
+            "collectionTier": "Not Applicable",
+            "description": "Cisco IOS Software [IOSXE], Catalyst L3 Switch Software (CAT9K_LITE_IOSXE), Version 17.15.6, RELEASE SOFTWARE (fc2) Technical Support: http://www.cisco.com/techsupport Copyright (c) 1986-2026 by Cisco Systems, Inc. Compiled Wed 22-Jul-26 03:17 by mcpre",
+            "deviceSupportLevel": "Supported",
+            "dnsResolvedManagementAddress": "10.111.1.250",
+            "family": "Switches and Hubs",
+            "hostname": "inmum-rel-5fdc-test-sw01.corp.suth.com",
+            "interfaceCount": "0",
+            "inventoryStatusDetail": "<status><general code=\"SUCCESS\"/></status>",
+            "lastDeviceResyncStartTime": "2026-12-08 07:03:00",
+            "lastManagedResyncReasons": "Periodic",
+            "lastUpdateTime": 1796713432417,
+            "lastUpdated": "2026-12-08 07:03:52",
+            "lineCardCount": "0",
+            "lineCardId": "",
+            "macAddress": "d0:09:c8:40:37:80",
+            "managedAtleastOnce": false,
+            "managementIpAddress": "10.111.1.250",
+            "managementState": "Managed",
+            "memorySize": "NA",
+            "paddedMgmtIpAddress": " 10.111.  1.250",
+            "pendingSyncRequestsCount": "0",
+            "platformId": "C9200-48P",
+            "reachabilityFailureReason": "",
+            "reachabilityStatus": "Reachable",
+            "reasonsForDeviceResync": "Periodic",
+            "reasonsForPendingSyncRequests": "",
+            "role": "ACCESS",
+            "roleSource": "AUTO",
+            "serialNumber": "FOC26468969",
+            "series": "Cisco Catalyst 9200 Series Switches",
+            "snmpContact": "",
+            "snmpLocation": "",
+            "softwareType": "IOS-XE",
+            "softwareVersion": "17.15.6",
+            "syncRequestedByApp": "",
+            "tagCount": "0",
+            "type": "Cisco Catalyst 9200 Switch Stack",
+            "upTime": "19:59:27.87",
+            "uptimeSeconds": 93853,
+            "vendor": "Cisco",
+            "displayName": "545910365"
+        }
+    ],
+    "version": "1.0"
+}
+https://{{cc-ntt}}/dna/intent/api/v1/template-programmer/template/?name=test-VLAN-Change_2
+[
+    {
+        "name": "Copy of inmum-rel-5fdc-test-VLAN-Change_1793207960876",
+        "projectName": "VLAN Change Access Ports",
+        "projectId": "efc71edb-1aa4-4104-81c0-93eeef229743",
+        "templateId": "8b8430fa-d2fb-4b6f-833c-ec32b40cad79",
+        "versionsInfo": [
+            {
+                "id": "2e4ab37e-936d-449d-9184-3e46369548b4",
+                "description": "",
+                "author": "netserve",
+                "version": "4",
+                "versionComment": "",
+                "versionTime": 1794242944364
+            },
+            {
+                "id": "4ac0182a-7c9f-4a8e-b305-4899031f3db2",
+                "description": "",
+                "author": "netserve",
+                "version": "3",
+                "versionComment": "",
+                "versionTime": 1794242758001
+            },
+            {
+                "id": "b4ba17db-4efb-4b2e-b505-ccfa3f27423f",
+                "description": "",
+                "author": "nedplame",
+                "version": "1",
+                "versionComment": "",
+                "versionTime": 1793208072534
+            },
+            {
+                "id": "10193ded-c7be-4cbd-b247-b0269cdc8b2b",
+                "description": "",
+                "author": "netserve",
+                "version": "2",
+                "versionComment": "",
+                "versionTime": 1794240700366
+            },
+            {
+                "id": "cf70d0e9-b503-4f65-9135-fcf4762dc23c",
+                "description": "",
+                "author": "netserve",
+                "version": "5",
+                "versionComment": "",
+                "versionTime": 1794243413664
+            }
+        ],
+        "composite": false,
+        "tags": [],
+        "softwareType": "IOS-XE",
+        "deviceTypes": [
+            {
+                "productFamily": "Switches and Hubs",
+                "productSeries": "Cisco Catalyst 9200 Series Switches",
+                "productType": "Cisco Catalyst 9200 Switch Stack"
+            }
+        ]
+    },
+    {
+        "name": "Copy of test-VLAN-Change_3",
+        "projectName": "VLAN Change Access Ports",
+        "projectId": "efc71edb-1aa4-4104-81c0-93eeef229743",
+        "templateId": "c2bb6be6-94da-4991-a5d3-ab168f219285",
+        "versionsInfo": [
+            {
+                "id": "4a52d8bd-2aa5-4807-a732-f2fc3efc2889",
+                "description": "",
+                "author": "nedplame",
+                "version": "2",
+                "versionComment": "",
+                "versionTime": 1796735685943
+            },
+            {
+                "id": "eea6afc7-d82e-4cdc-95ca-6e6657be69e0",
+                "description": "",
+                "author": "netserve",
+                "version": "1",
+                "versionComment": "",
+                "versionTime": 1796643794762
+            }
+        ],
+        "composite": false,
+        "tags": [
+            {
+                "id": "09a1edb5-159b-44f9-82c2-fb97dd2ebb72",
+                "name": "VLAN-CHANGE-switchY-siteX"
+            }
+        ],
+        "softwareType": "IOS-XE",
+        "deviceTypes": [
+            {
+                "productFamily": "Switches and Hubs",
+                "productSeries": "Cisco Catalyst 9200 Series Switches",
+                "productType": "Cisco Catalyst 9200 Switch Stack"
+            }
+        ]
+    },
+    {
+        "name": "DMVPN Hub for Cloud Router- System Default",
+        "projectName": "Onboarding Configuration",
+        "projectId": "dfdbc4fa-e68f-44bf-b44b-dd52539c42f8",
+        "templateId": "f70112a2-c6d6-456e-8b7b-296df9ba0a47",
+        "versionsInfo": [
+            {
+                "id": "682c031f-5842-4939-9d2f-9d7909aee1fc",
+                "description": "Dynamic Multipoint VPN Hub for Cloud Router",
+                "author": "SYSTEM",
+                "version": "1",
+                "versionComment": "SYSTEM",
+                "versionTime": 1782482143691
+            }
+        ],
+        "composite": false,
+        "tags": [
+            {
+                "id": "f3238806-487f-4c15-ae71-4bdb47cf01a2",
+                "name": "cloud-dmvpn-hub"
+            }
+        ],
+        "softwareType": "IOS-XE",
+        "deviceTypes": [
+            {
+                "productFamily": "Routers",
+                "productSeries": "Cisco Cloud Services Router 1000V Series"
+            }
+        ]
+    },
+    {
+        "name": "DMVPN Spoke for Branch Router - System Default",
+        "projectName": "Cloud DayN Templates",
+        "projectId": "cc65ffa5-9487-406b-a7b3-310fb80a8662",
+        "templateId": "15f2e7ab-dd83-4b97-b712-cb57fe1e11e9",
+        "versionsInfo": [
+            {
+                "id": "72913ac2-df97-4ee6-998f-c0ec9fa22b50",
+                "description": "Dynamic Multipoint VPN Spoke for Branch Router",
+                "author": "SYSTEM",
+                "version": "1",
+                "versionComment": "SYSTEM",
+                "versionTime": 1782482145188
+            }
+        ],
+        "composite": false,
+        "tags": [
+            {
+                "id": "5d8ea143-d493-48e4-940c-286ac6499c98",
+                "name": "branch-router-dmvpn-spoke"
+            }
+        ],
+        "softwareType": "IOS-XE",
+        "deviceTypes": [
+            {
+                "productFamily": "Routers"
+            }
+        ]
+    },
+    {
+        "name": "DMVPN for Cloud Router - System Default",
+        "projectName": "Cloud DayN Templates",
+        "projectId": "cc65ffa5-9487-406b-a7b3-310fb80a8662",
+        "templateId": "334ce6cb-1c8b-4d76-ac4b-c852831e2185",
+        "versionsInfo": [
+            {
+                "id": "6f67371e-df07-4f27-af15-c129596ee32f",
+                "description": "DMVPN for Cloud Router - System Default",
+                "author": "SYSTEM",
+                "version": "1",
+                "versionComment": "SYSTEM",
+                "versionTime": 1782482145414
+            }
+        ],
+        "composite": false,
+        "tags": [
+            {
+                "id": "0d109c64-e778-4659-887b-3712c50a4f25",
+                "name": "cloud-dmvpn"
+            }
+        ],
+        "softwareType": "IOS-XE",
+        "deviceTypes": [
+            {
+                "productFamily": "Routers",
+                "productSeries": "Cisco Cloud Services Router 1000V Series"
+            }
+        ]
+    },
+    {
+        "name": "IPsec 1 Branch for Cloud Router - System Default",
+        "projectName": "Onboarding Configuration",
+        "projectId": "dfdbc4fa-e68f-44bf-b44b-dd52539c42f8",
+        "templateId": "30d93d67-c1d6-496b-8a4e-75888c18b26e",
+        "versionsInfo": [
+            {
+                "id": "8271ad05-4d71-4a2e-9701-b4a60fe3d3ee",
+                "description": "IPsec 1 Branch for Cloud Router - System Default",
+                "author": "SYSTEM",
+                "version": "1",
+                "versionComment": "SYSTEM",
+                "versionTime": 1782482143182
+            }
+        ],
+        "composite": false,
+        "tags": [
+            {
+                "id": "7cd8604c-1f9f-48d3-8851-67ba9ec7cfdf",
+                "name": "cloud-ipsec-one-branch-router"
+            }
+        ],
+        "softwareType": "IOS-XE",
+        "deviceTypes": [
+            {
+                "productFamily": "Routers",
+                "productSeries": "Cisco Cloud Services Router 1000V Series"
+            }
+        ]
+    },
+    {
+        "name": "IPsec 2 Branch for Cloud Router - System Default",
+        "projectName": "Onboarding Configuration",
+        "projectId": "dfdbc4fa-e68f-44bf-b44b-dd52539c42f8",
+        "templateId": "9cfa349c-d8ae-42a9-b26e-e24a0c95f395",
+        "versionsInfo": [
+            {
+                "id": "71bbaac6-09bb-4276-a3e8-da89236c0523",
+                "description": "IPsec 2 Branch for Cloud Router - System Default",
+                "author": "SYSTEM",
+                "version": "1",
+                "versionComment": "SYSTEM",
+                "versionTime": 1782482144076
+            }
+        ],
+        "composite": false,
+        "tags": [
+            {
+                "id": "24466629-a5ae-453b-96e0-63b52ee1023b",
+                "name": "cloud-ipsec-two-branch-routers"
+            }
+        ],
+        "softwareType": "IOS-XE",
+        "deviceTypes": [
+            {
+                "productFamily": "Routers",
+                "productSeries": "Cisco Cloud Services Router 1000V Series"
+            }
+        ]
+    },
+    {
+        "name": "IPsec for Branch Router - System Default",
+        "projectName": "Cloud DayN Templates",
+        "projectId": "cc65ffa5-9487-406b-a7b3-310fb80a8662",
+        "templateId": "6220de50-9c4f-4e1a-a1f3-4de42de9ef45",
+        "versionsInfo": [
+            {
+                "id": "fa38169e-b1c9-426e-8f31-41f8483a10e1",
+                "description": "IPsec for Branch Router - System Default",
+                "author": "SYSTEM",
+                "version": "1",
+                "versionComment": "SYSTEM",
+                "versionTime": 1782482144597
+            }
+        ],
+        "composite": false,
+        "tags": [
+            {
+                "id": "3607318d-1a02-47cb-a7b4-d46a2b877762",
+                "name": "branch-router-ipsec"
+            }
+        ],
+        "softwareType": "IOS-XE",
+        "deviceTypes": [
+            {
+                "productFamily": "Routers"
+            }
+        ]
+    },
+    {
+        "name": "IPsec for Cloud Router - System Default",
+        "projectName": "Cloud DayN Templates",
+        "projectId": "cc65ffa5-9487-406b-a7b3-310fb80a8662",
+        "templateId": "eb7b24aa-89c3-4f2b-b51f-1bad1462ee02",
+        "versionsInfo": [
+            {
+                "id": "3c1553e6-d1c6-46b5-8bd4-336074905efc",
+                "description": "IPsec for Cloud Router - System Default",
+                "author": "SYSTEM",
+                "version": "1",
+                "versionComment": "SYSTEM",
+                "versionTime": 1782482144906
+            }
+        ],
+        "composite": false,
+        "tags": [
+            {
+                "id": "20e26d12-59c3-4c77-bc8c-beaa02baa976",
+                "name": "cloud-ipsec"
+            }
+        ],
+        "softwareType": "IOS-XE",
+        "deviceTypes": [
+            {
+                "productFamily": "Routers",
+                "productSeries": "Cisco Cloud Services Router 1000V Series"
+            }
+        ]
+    },
+    {
+        "name": "Test_VLAN_Config",
+        "projectName": "Onboarding Configuration",
+        "projectId": "dfdbc4fa-e68f-44bf-b44b-dd52539c42f8",
+        "templateId": "4faf22e2-82a9-4763-b03a-30223514e03c",
+        "versionsInfo": [
+            {
+                "id": "5bb0424f-1a41-4c13-8cb8-358283934c60",
+                "description": "",
+                "author": "netserve",
+                "version": "2",
+                "versionComment": "",
+                "versionTime": 1792156637395
+            },
+            {
+                "id": "d54e5263-9b12-4eeb-948f-b517d1e00f97",
+                "description": "",
+                "author": "netserve",
+                "version": "1",
+                "versionComment": "",
+                "versionTime": 1792156425826
+            }
+        ],
+        "composite": false,
+        "tags": [],
+        "softwareType": "IOS-XE",
+        "deviceTypes": [
+            {
+                "productFamily": "Switches and Hubs"
+            }
+        ]
+    },
+    {
+        "name": "inmum-rel-5fdc-test-VLAN-Change",
+        "projectName": "VLAN Change Access Ports",
+        "projectId": "efc71edb-1aa4-4104-81c0-93eeef229743",
+        "templateId": "ef66476a-6375-4c39-bc09-c4631637cea0",
+        "versionsInfo": [
+            {
+                "id": "9bd7f841-8024-4fb4-9bab-1777d56019cd",
+                "description": "",
+                "author": "nedplame",
+                "version": "1",
+                "versionComment": "",
+                "versionTime": 1793207527976
+            }
+        ],
+        "composite": false,
+        "tags": [],
+        "softwareType": "IOS-XE",
+        "deviceTypes": [
+            {
+                "productFamily": "Switches and Hubs",
+                "productSeries": "Cisco Catalyst 9200 Series Switches",
+                "productType": "Cisco Catalyst C9200CX-8P-2XGH Switch"
+            },
+            {
+                "productFamily": "Switches and Hubs",
+                "productSeries": "Cisco Catalyst 9200 Series Switches",
+                "productType": "Cisco Catalyst C9200CX-12P-2XGH Switch"
+            },
+            {
+                "productFamily": "Switches and Hubs",
+                "productSeries": "Cisco Catalyst 9200 Series Switches",
+                "productType": "Cisco Catalyst C9200CX-8UXG-2XH Switch"
+            },
+            {
+                "productFamily": "Switches and Hubs",
+                "productSeries": "Cisco Catalyst 9200 Series Switches",
+                "productType": "Cisco Catalyst C9200CX-8UXG-2X Switch"
+            },
+            {
+                "productFamily": "Switches and Hubs",
+                "productSeries": "Cisco Catalyst 9200 Series Switches",
+                "productType": "Cisco Catalyst C9200CX-8PT-2G Switch"
+            }
+        ]
+    },
+    {
+        "name": "test-VLAN-Change_2",
+        "projectName": "VLAN Change Access Ports",
+        "projectId": "efc71edb-1aa4-4104-81c0-93eeef229743",
+        "templateId": "3c6511f2-17f7-4f62-962f-d7e1db78936e",
+        "versionsInfo": [
+            {
+                "id": "1717591e-a90f-4534-8322-a2f26f121d9c",
+                "description": "",
+                "author": "nedplame",
+                "version": "2",
+                "versionComment": "",
+                "versionTime": 1796735660138
+            },
+            {
+                "id": "b0314519-b948-4a21-adc6-974b2eb2c826",
+                "description": "",
+                "author": "nedplame",
+                "version": "1",
+                "versionComment": "",
+                "versionTime": 1796643181829
+            }
+        ],
+        "composite": false,
+        "tags": [
+            {
+                "id": "09a1edb5-159b-44f9-82c2-fb97dd2ebb72",
+                "name": "VLAN-CHANGE-switchY-siteX"
+            }
+        ],
+        "softwareType": "IOS-XE",
+        "deviceTypes": [
+            {
+                "productFamily": "Switches and Hubs",
+                "productSeries": "Cisco Catalyst 9200 Series Switches",
+                "productType": "Cisco Catalyst 9200 Switch Stack"
+            }
+        ]
+    }
+]
