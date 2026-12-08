@@ -812,6 +812,25 @@ this stage — left as a stub per doc 10 §10.4.
       failed run — not started.
 - [ ] `docs/architecture.md` + `docs/pipelines/*.md` + diagrams
       (mandatory) — not started.
+- [ ] **Full API-call pipeline walkthrough, start to finish** (raised
+      2026-12-08) — a dedicated `docs/pipelines/template-deployment.md`
+      covering every real API call this tool makes across BOTH halves
+      of the flow, not just an architecture diagram: what's **pulled**
+      (every `GET` - registry lookup, credential decrypt, auth-token
+      mint, `GET .../template/{id}`, `GET .../tag/{id}/member`), what's
+      **presented** (what an operator actually sees back from
+      `list-templates`/`preview`, and from `arm` itself), and what's
+      **applied** (the deploy `POST` and whatever confirms it actually
+      ran - see the new item below). Covers both the `arm`-time path
+      (resolve instance → resolve target device → create job + units,
+      no live push yet) and the `fire`-time path (re-resolve both →
+      deploy → confirm completion) ending in the CLI template actually
+      being deployed AND the recurring job being registered for
+      future execution - the two outcomes `arm`/`fire` each produce,
+      which this walkthrough should make unambiguous are different
+      things. Blocked on `deploy()` itself existing to document
+      accurately (ADR-0010/0011) - write this once that's built, not
+      from the stubbed shape, or it will need rewriting anyway.
 - [ ] `docs/demo-scenarios.md` — not started.
 - [x] ADR for every foundational/guardrail decision — see `docs/adr/`
       (eleven as of 2026-12-08: no approval gate, no catch-up firing,
@@ -826,8 +845,13 @@ this stage — left as a stub per doc 10 §10.4.
 
 - [ ] `CODEOWNERS` — not created yet.
 - [ ] Branch protection on `main` — not configured yet.
-- [ ] First tagged release — not reachable until T1 exit criteria are
-      met.
+- [ ] First tagged release — the official, T1-exit-gated milestone tag
+      is not reachable yet. Distinct from the pragmatic, pre-T1 tags
+      README's own Service/deploy walkthrough has the tool owner cut
+      just so `scripts/deploy.sh` (which always clones a tag, never a
+      local working-directory edit) has something to deploy for real-
+      host testing - those are expected before T1 exit, not a
+      contradiction of this item.
 - [x] `.pre-commit-config.yaml` + `.secrets.baseline` committed
       (2026-10-28) — **hook not yet activated anywhere**; see the T1
       item above, this exact gap is why it's called out twice.
@@ -930,6 +954,17 @@ of 2026-12-02:
   timeout once `deploy()` is built. Exact response field names (the
   `taskId`→`deploymentId` extraction specifically) are still
   unverified against the real instance.
+- **Explicit tool-owner requirement, 2026-12-08, not just an open
+  question**: every fired occurrence needs a real confirmation of
+  whether it actually completed - `_handle_fire` must never write
+  `completed` off the strength of a successful `POST` alone. It has
+  to poll the deploy status endpoint above to an actual terminal state
+  (success or failure) before writing the closing audit event -
+  `completed` only on a confirmed-successful terminal state,
+  `failed`/`rejected` otherwise, never a bare "the POST returned 200."
+  This is the real design constraint `deploy()`'s own poll loop (item
+  above) has to satisfy; recorded here as its own requirement so it
+  doesn't get lost as a mere implementation detail of that loop.
 - `forcePushTemplate` (a real boolean in the deploy v2 request body,
   confirmed in Cisco's docs and the `cisco.catalystcenter` collection's
   own schema) is very likely the "ignore compliance baseline mismatch
