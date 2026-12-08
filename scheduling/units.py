@@ -15,13 +15,13 @@ which runs directly as `gnoc-service` (docs/adr/0003's dedicated
 execution identity) - no `sudo`, no re-escalation to root at all.
 ADR-0008 retired the one reason `fire` ever needed root (`systemd-creds
 decrypt` needing it): the credential is now an ansible-vault-encrypted
-file any `vault-readers` member can decrypt directly, and `fire` never
-writes or removes a systemd unit (only `arm`/`stop` do - the one thing
-that genuinely still needs root, ADR-0003's own privilege boundary,
-unrelated to credentials). `gnoc-service` joined `vault-readers`
-specifically so this unit can decrypt its own credential without
-crossing a privilege boundary at all - see docs/adr/0008's Consequences
-for what that extends its own reach to. Because this unit no longer
+file, decrypted with this tool's own dedicated vault-pass
+(docs/adr/0012), and `fire` never writes or removes a systemd unit
+(only `arm`/`stop` do - the one thing that genuinely still needs root,
+ADR-0003's own privilege boundary, unrelated to credentials).
+`gnoc-service` joined `catalyst-job-vault` specifically so this unit
+can decrypt its own credential without crossing a privilege boundary
+at all. Because this unit no longer
 calls `sudo`, it can set `NoNewPrivileges=true` (doc 14 §14.10's own
 note: a unit whose `ExecStart=` calls `sudo` cannot set this - sudo is
 setuid and NNP blocks exactly the privilege-elevation mechanism it

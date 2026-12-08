@@ -16,7 +16,11 @@
   own "Still open" section left unresolved is answered by
   [ADR-0011](0011-template-tag-required-single-device-hardcode.md) -
   Catalyst Center's own per-template tags, confirmed via the tool
-  owner's Postman testing.
+  owner's Postman testing. **Also same day:** Decision item 9's own
+  `vault_pass_path` now resolves to this tool's own dedicated key, not
+  automation-design's shared `/etc/automation-vault/vault-pass` - see
+  [ADR-0012](0012-dedicated-vault-pass-not-shared.md); the field rename
+  itself (`netbox_vault_pass_path` → `vault_pass_path`) is unaffected.
 - **Date:** 2026-12-08.
 - **Owner:** see README.md's own Owner section (TODO once assigned).
 

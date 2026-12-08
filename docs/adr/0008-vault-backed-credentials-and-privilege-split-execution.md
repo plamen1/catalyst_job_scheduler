@@ -10,7 +10,13 @@
   ingestion, deferred here pending the tool owner's own inventory file)
   built out as
   [ADR-0009](0009-netbox-sourced-instance-registry-refresh.md) once
-  that file landed.
+  that file landed. **Also same day:** Decision item 3 (`gnoc-service`
+  joins the shared `vault-readers` group) reversed by
+  [ADR-0012](0012-dedicated-vault-pass-not-shared.md) - found, while
+  deploying for real, that the shared `/etc/automation-vault/vault-pass`
+  this assumed (automation-design ADR-0005) was never actually
+  migrated to on the real host; resolved with a dedicated,
+  randomly-generated key unique to this tool, not a shared one.
 - **Date:** 2026-12-08.
 - **Owner:** see README.md's own Owner section (TODO once assigned).
 

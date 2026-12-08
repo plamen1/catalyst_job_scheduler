@@ -19,10 +19,11 @@ need a different (heavier) decrypt path per entry.
 Unlike `helper/credential.py` (removed, ADR-0008), this is no longer
 root-only: whichever account is running this code (`netauto-svc` for
 creation-time lookups, `gnoc-service` for `fire`) must itself be a
-`vault-readers` member and able to read `vault_pass_path` - see
-`docs/adr/0008`'s Decision for why extending that group to a new
-account is an accepted, written-down consequence, not a silent
-widening.
+member of `catalyst-job-vault`, the dedicated group gating this tool's
+own `vault_pass_path` (docs/adr/0012 - a randomly-generated key unique
+to this tool, not automation-design's shared `vault-readers`/
+`/etc/automation-vault/vault-pass`, which was never actually migrated
+to on the real host and is superseded here regardless).
 """
 
 from __future__ import annotations

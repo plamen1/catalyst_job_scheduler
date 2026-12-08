@@ -11,7 +11,7 @@
 # To create the real file:
 #   cp authentication/netbox_auth.example.yml authentication/netbox_auth.yml
 #   $EDITOR authentication/netbox_auth.yml   # fill in the real read-only token
-#   ansible-vault encrypt --vault-password-file /etc/automation-vault/vault-pass \
+#   ansible-vault encrypt --vault-password-file /etc/catalyst-center-automation-svc/.vault_pass \
 #       authentication/netbox_auth.yml
 #   git add authentication/netbox_auth.yml && git commit
 #

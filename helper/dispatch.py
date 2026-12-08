@@ -92,11 +92,13 @@ class HelperContext:
     netbox_auth_path: Optional[Path] = None
     ansible_collections_path: Optional[Path] = None
     ansible_inventory_bin: str = "ansible-inventory"
-    # Automation-design's existing shared /etc/automation-vault/vault-pass
-    # (ADR-0005) - decrypts BOTH authentication/netbox_auth.yml
-    # (docs/adr/0009) and config/catalyst_center_credentials.yml
-    # (docs/adr/0008); one field, not two, since it's the same file
-    # either way. `refresh-registry` passes it to `netbox_registry.py`;
+    # This tool's own dedicated vault-pass, a randomly-generated key
+    # unique to this tool (docs/adr/0012, superseding ADR-0008's
+    # "join the shared vault-readers group" design) - decrypts BOTH
+    # authentication/netbox_auth.yml (docs/adr/0009) and
+    # config/catalyst_center_credentials.yml (docs/adr/0008); one
+    # field, not two, since it's the same file either way.
+    # `refresh-registry` passes it to `netbox_registry.py`;
     # `list-templates`/`preview`/`fire`/`status` pass it on, lazily,
     # through `cc_client.RequestsCatalystCenterClient`.
     vault_pass_path: Optional[Path] = None

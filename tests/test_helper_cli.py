@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -159,6 +160,20 @@ def test_build_context_sets_registry_path_on_context(tmp_path):
         "list-catalyst-centers", repo_root=tmp_path, registry_path=registry_path
     )
     assert ctx.registry_path == registry_path
+
+
+def test_build_context_vault_pass_defaults_to_dedicated_path(tmp_path, monkeypatch):
+    # docs/adr/0012 - this tool's own dedicated vault-pass, NOT
+    # automation-design's shared /etc/automation-vault/vault-pass.
+    monkeypatch.delenv("CATALYST_JOB_VAULT_PASS", raising=False)
+    registry_path = tmp_path / "catalyst_centers.json"
+    registry_path.write_text(json.dumps({"dc-east": _VALID_ENTRY}), encoding="utf-8")
+    ctx = build_context(
+        "list-catalyst-centers", repo_root=tmp_path, registry_path=registry_path
+    )
+    assert ctx.vault_pass_path == Path(
+        "/etc/catalyst-center-automation-svc/.vault_pass"
+    )
 
 
 # --- sudo_user resolution (docs/adr/0008) -----------------------------------
