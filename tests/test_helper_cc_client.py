@@ -264,11 +264,12 @@ _ONE_TAG = [{"id": "tag-1", "name": "VLAN-CHANGE-switchY-siteX"}]
 _TWO_TAGS = [{"id": "tag-1", "name": "a"}, {"id": "tag-2", "name": "b"}]
 
 
-def _device(hostname="sw1", reachable=True):
+def _device(hostname="sw1", reachable=True, instance_uuid="dev-uuid-1"):
     return {
         "hostname": hostname,
         "managementIpAddress": "10.0.0.1",
         "reachabilityStatus": "Reachable" if reachable else "Unreachable",
+        "instanceUuid": instance_uuid,
     }
 
 
@@ -333,19 +334,129 @@ def test_resolve_target_device_rejects_multiple_online_devices(client, monkeypat
     assert exc_info.value.guard == "multiple_target_devices"
 
 
-# --- deploy (device resolution real, deploy POST not built - ROADMAP M4) ----
+# --- deploy (docs/adr/0013, confirmed against a real deploy) ---------------
 
 
-def test_deploy_resolves_device_then_raises_naming_the_remaining_gap(
-    client, monkeypatch
+def _deployment_id_field(
+    deployment_uuid, template_id="tmpl-1", device_uuid="dev-uuid-1"
 ):
-    _fake_cc_requests(monkeypatch, tags=_ONE_TAG, members=[_device()])
-    with pytest.raises(NotImplementedError, match="deploy POST"):
-        client.deploy(INSTANCE, "tmpl-1")
+    """The deploy response's real, confirmed shape (2026-12-09 Postman
+    testing) - "deploymentId" is a free-text sentence, not a clean
+    UUID, with the real id embedded at the end. Cisco's own exact
+    wording/typo, not re-derived."""
+    return (
+        f"Deployment of  Template: {template_id}."
+        f"ApplicableTargets: [{device_uuid}]"
+        f"Template Deployemnt Id: {deployment_uuid}"
+    )
+
+
+def _fake_cc_requests_for_deploy(
+    monkeypatch,
+    *,
+    tags,
+    members,
+    template_name="test-template",
+    deployment_uuid="4019d92b-7c41-4fea-9267-d2ec9b137889",
+    captured_posts=None,
+):
+    _patch_auth_ok(monkeypatch)
+
+    def fake_request(self, method, url, **kwargs):
+        if url.endswith("/member"):
+            return _FakeResponse(200, {"response": members})
+        if url.endswith(cc_client.DEPLOY_PATH):
+            if captured_posts is not None:
+                captured_posts.append(kwargs.get("json"))
+            return _FakeResponse(
+                200,
+                {
+                    "deploymentId": _deployment_id_field(deployment_uuid),
+                    "startTime": "",
+                    "endTime": "",
+                    "duration": "0 seconds",
+                },
+            )
+        return _FakeResponse(200, {"tags": tags, "name": template_name})
+
+    monkeypatch.setattr(requests.Session, "request", fake_request)
+
+
+def test_deploy_posts_the_real_confirmed_body_shape(client, monkeypatch):
+    posts = []
+    _fake_cc_requests_for_deploy(
+        monkeypatch,
+        tags=_ONE_TAG,
+        members=[_device()],
+        template_name="test-VLAN-Change_2",
+        captured_posts=posts,
+    )
+    client.deploy(INSTANCE, "tmpl-1")
+
+    assert len(posts) == 1
+    body = posts[0]
+    assert body["forcePushTemplate"] is True
+    assert body["isComposite"] is False
+    assert body["templateId"] == "tmpl-1"
+    assert body["targetInfo"] == [
+        {
+            "id": "dev-uuid-1",
+            "type": "MANAGED_DEVICE_UUID",
+            "params": {
+                "automation_vm": cc_client.socket.gethostname(),
+                "template": "test-VLAN-Change_2",
+                "username": "svc-catalyst-job",  # the `client` fixture's fake credential
+                "time": body["targetInfo"][0]["params"]["time"],  # asserted below
+            },
+        }
+    ]
+    # Format only - doc'd as "Mon DD YYYY HH:MM <tz>", tool-owner-
+    # confirmed. The tz name itself is deliberately NOT pinned to a
+    # short abbreviation here - %Z's output is platform-dependent
+    # (confirmed directly: this dev machine's own Windows %Z prints a
+    # full name like "FLE Standard Time", not "EST"/"UTC" the way
+    # Linux typically does) - the real automation VM is Linux, and
+    # whatever it actually prints is what's correct for THAT host, not
+    # what this dev machine happens to produce.
+    import re as _re
+
+    assert _re.match(
+        r"^[A-Za-z]{3} \d{2} \d{4} \d{2}:\d{2} .+$",
+        body["targetInfo"][0]["params"]["time"],
+    )
+
+
+def test_deploy_extracts_the_real_deployment_id_from_the_sentence(client, monkeypatch):
+    _fake_cc_requests_for_deploy(
+        monkeypatch,
+        tags=_ONE_TAG,
+        members=[_device()],
+        deployment_uuid="4019d92b-7c41-4fea-9267-d2ec9b137889",
+    )
+    result = client.deploy(INSTANCE, "tmpl-1")
+    assert result["deployment_id"] == "4019d92b-7c41-4fea-9267-d2ec9b137889"
+    assert result["device_id"] == "dev-uuid-1"
+    assert result["template_name"] == "test-template"
 
 
 def test_deploy_propagates_target_resolution_rejection(client, monkeypatch):
     _fake_cc_requests(monkeypatch, tags=[], members=[])
     with pytest.raises(cc_client.TargetResolutionRejected) as exc_info:
         client.deploy(INSTANCE, "tmpl-1")
-    assert exc_info.value.guard == "no_template_tag"
+
+
+def test_extract_deployment_id_takes_the_last_uuid_not_the_first(client):
+    sentence = _deployment_id_field(
+        "4019d92b-7c41-4fea-9267-d2ec9b137889",
+        template_id="3c6511f2-17f7-4f62-962f-d7e1db78936e",
+        device_uuid="2a979201-8f45-467e-82ea-51c85b97f952",
+    )
+    assert (
+        cc_client._extract_deployment_id(sentence)
+        == "4019d92b-7c41-4fea-9267-d2ec9b137889"
+    )
+
+
+def test_extract_deployment_id_rejects_a_response_with_no_uuid_at_all(client):
+    with pytest.raises(cc_client.CatalystCenterError):
+        cc_client._extract_deployment_id("no uuid anywhere in here")

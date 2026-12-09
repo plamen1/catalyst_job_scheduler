@@ -19,14 +19,31 @@ FAKE_INSTANCE = CatalystCenterInstance(
 
 class FakeCCClient:
     def __init__(self):
-        self.deploy_result = {"devices": [{"device": "sw1", "status": "success"}]}
+        # docs/adr/0013 - deploy_result now carries the real shape
+        # (deployment_id, not a bare "devices" list); status_result
+        # defaults to an already-terminal "SUCCESS" so every existing
+        # arm/fire test that doesn't care about polling specifically
+        # keeps passing without ever actually sleeping.
+        self.deploy_result = {
+            "deployment_id": "dep-1",
+            "template_name": "vlan-prune-v3",
+            "device_id": "sw1",
+        }
         self.deploy_raises = None
         self.templates = [{"id": "vlan-prune-v3"}]
         self.list_templates_raises = None
         self.preview_result = {"would_change": ["sw1"]}
         self.preview_raises = None
-        self.status_result = {"state": "done"}
+        self.status_result = {
+            "status": "SUCCESS",
+            "devices": [{"device": "sw1", "status": "SUCCESS"}],
+        }
         self.status_raises = None
+        # A queue of status_result-shaped dicts, consumed one per poll
+        # attempt before falling back to status_result - lets a test
+        # exercise "polled N times before reaching a terminal state"
+        # without monkeypatching cc_client internals.
+        self.status_results_queue: list = []
         # docs/adr/0011 - defaults to "resolves fine", so every existing
         # arm/fire test that doesn't care about this keeps passing.
         self.resolve_target_device_result = {
@@ -59,6 +76,8 @@ class FakeCCClient:
     def status(self, instance, deployment_id):
         if self.status_raises is not None:
             raise self.status_raises
+        if self.status_results_queue:
+            return self.status_results_queue.pop(0)
         return self.status_result
 
 
@@ -244,6 +263,69 @@ def test_fire_success_writes_fired_then_completed(ctx):
     assert fired["requester"] == "alice"
     assert fired["fired_by"] == "gnoc-service"
     assert fired["occurrence_time"] == occurrence_key(now)
+
+
+def test_fire_polls_through_non_terminal_statuses_before_completed(ctx, monkeypatch):
+    # docs/adr/0013 - a successful deploy POST is not completion;
+    # _handle_fire has to poll status() to an actual terminal state.
+    # Queue two non-terminal reads before the fake's own default
+    # ("SUCCESS") - confirms the loop actually keeps polling rather
+    # than trusting the first response, and that it sleeps between
+    # attempts (mocked out here so the test doesn't take real seconds).
+    sleeps = []
+    monkeypatch.setattr(
+        "helper.dispatch.time.sleep", lambda seconds: sleeps.append(seconds)
+    )
+    ctx.cc_client.status_results_queue = [
+        {"status": "IN_PROGRESS"},
+        {"status": "IN_PROGRESS"},
+    ]
+    armed = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    now = datetime(2027, 1, 1, 2, 0, tzinfo=timezone.utc)
+
+    result = dispatch(
+        "fire", {"job_id": armed["job_id"]}, sudo_user="gnoc-service", ctx=ctx, now=now
+    )
+
+    assert result["status"] == "completed"
+    assert len(sleeps) == 2
+
+
+def test_fire_writes_failed_on_explicit_failure_status_not_completed(ctx, monkeypatch):
+    monkeypatch.setattr("helper.dispatch.time.sleep", lambda seconds: None)
+    ctx.cc_client.status_result = {"status": "FAILURE", "devices": []}
+    armed = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    now = datetime(2027, 1, 1, 2, 0, tzinfo=timezone.utc)
+
+    result = dispatch(
+        "fire", {"job_id": armed["job_id"]}, sudo_user="gnoc-service", ctx=ctx, now=now
+    )
+
+    assert result["status"] == "failed"
+    actions = [
+        e["action"]
+        for e in audit_log.events_for_job(ctx.audit_log_path, armed["job_id"])
+    ]
+    assert actions == ["armed", "fired", "failed"]
+
+
+def test_fire_writes_failed_when_poll_budget_exhausted_without_terminal_status(
+    ctx, monkeypatch
+):
+    # Never reaches SUCCESS or FAILURE - a genuinely stuck/unrecognized
+    # deploy. Must still produce a closing `failed` event, not hang or
+    # silently report `completed`.
+    monkeypatch.setattr("helper.dispatch.time.sleep", lambda seconds: None)
+    ctx.cc_client.status_result = {"status": "IN_PROGRESS"}
+    armed = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    now = datetime(2027, 1, 1, 2, 0, tzinfo=timezone.utc)
+
+    result = dispatch(
+        "fire", {"job_id": armed["job_id"]}, sudo_user="gnoc-service", ctx=ctx, now=now
+    )
+
+    assert result["status"] == "failed"
+    assert result["result"]["status"] == "IN_PROGRESS"
 
 
 def test_fire_outside_tolerance_writes_missed(ctx):
@@ -532,7 +614,7 @@ def test_status_delegates_to_client(ctx):
         sudo_user="alice",
         ctx=ctx,
     )
-    assert result == {"state": "done"}
+    assert result == ctx.cc_client.status_result
 
 
 def test_status_wraps_cc_client_failure_as_helper_error(ctx):

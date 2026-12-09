@@ -66,10 +66,9 @@ deliberately not the `cisco.catalystcenter` collection either
 (`docs/adr/0010`, 2026-12-08: checked directly and found no confirmed
 module for template preview or deployment-status polling, and
 contradictory version-support docs). See `docs/ROADMAP.md`'s M4 entry
-for what's real (`list-templates`/`preview`/`status`, and target-device
-resolution as of `docs/adr/0011`) vs. still blocked (the actual deploy
-POST + async poll only — the target-device *source* question itself is
-resolved, not open).
+— `list-templates`/`preview`/`status`, target-device resolution
+(`docs/adr/0011`), and `deploy()` itself (`docs/adr/0013`) are all
+real now, confirmed against a live deploy 2026-12-09; M4 is complete.
 
 **One deliberate, scoped exception** (`docs/adr/0009`, 2026-12-08):
 `refresh-registry` shells out to the real `ansible-inventory` CLI
@@ -197,13 +196,15 @@ call, so it works once that registry has real entries (empty today —
 returns `[]`). **`list-templates`/`preview`/`status` are real as of
 `docs/adr/0010`** (2026-12-08) — plain `requests` calls against
 Catalyst Center's documented REST API (`helper/cc_client.py`'s
-`RequestsCatalystCenterClient`), untested against a real instance yet.
-**`list-templates` only ever returns one, tool-owner-created Catalyst
-Center project's templates** — never every project in the instance
-(`helper/cc_client.py`'s `TEMPLATE_PROJECT_NAME`, filtered client-side
-on each template's own `projectName` field). Ships as an obvious
-placeholder (`"CHANGE-ME-ONCE-PROJECT-EXISTS"`) until that project
-exists and its exact name is confirmed.
+`RequestsCatalystCenterClient`), confirmed against a real instance
+2026-12-09 (`docs/adr/0013` — a full `deploy()` call, end to end,
+against a real test switch). **`list-templates` only ever returns
+one, tool-owner-created Catalyst Center project's templates** — never
+every project in the instance (`helper/cc_client.py`'s
+`TEMPLATE_PROJECT_NAME`, filtered client-side on each template's own
+`projectName` field) — set to the real project's exact name
+(`"Auto-Switchport-VLAN-Change"`) as of 2026-12-08, no longer the
+placeholder.
 
 **Target-device resolution is real too, as of `docs/adr/0011`** —
 every template must carry exactly one Catalyst Center tag (confirmed
@@ -216,16 +217,17 @@ live call too** — a template with no tag, or a tag that doesn't
 resolve cleanly, is rejected the moment an operator picks it, not
 discovered at the job's first scheduled occurrence (a genuinely new
 dependency: `arm` now needs Catalyst Center reachable to create a job
-at all). **`fire`'s own live push still fails, loudly** — the device
-is resolved and validated for real now; only the deploy POST itself
-(exact `targetInfo` shape, `forcePushTemplate`'s confirmed semantics)
-and the async poll loop remain unbuilt (see `docs/adr/0011`'s
-Still-open section). A rejected guardrail now writes a dedicated
-`rejected` audit event (with `guard` naming which one); anything else
-still writes the `failed` catch-all rather than risking an unrecorded
-occurrence. `stop` is fully real, and `arm` already rejects an
-unknown `catalyst_center` against the registry at creation time, not
-only when the job finally fires.
+at all). **`fire`'s own live push is real too, as of `docs/adr/0013`**
+— the deploy POST (confirmed `targetInfo` shape, `forcePushTemplate`/
+`isComposite` both hardcoded) and the completion poll (`_handle_fire`
+polls `status()` to an actual terminal state before ever writing
+`completed`, never off the POST alone) are both built and confirmed
+against a live deploy, 2026-12-09. A rejected guardrail still writes a
+dedicated `rejected` audit event (with `guard` naming which one);
+anything else still writes the `failed` catch-all rather than risking
+an unrecorded occurrence. `stop` is fully real, and `arm` already
+rejects an unknown `catalyst_center` against the registry at creation
+time, not only when the job finally fires.
 
 **`refresh-registry` is also real today** (`docs/adr/0009`) — populates
 `config/catalyst_centers.json` from NetBox (`inventories/production/netbox_catalyst_centers.yml`,
@@ -259,7 +261,11 @@ access; steps 2 onward are on the automation VM, as root (step 3
 specifically needs step 2's vault-pass file to already exist, so don't
 reorder them):
 
-**1. Fill in the real, non-secret config** — commit, then push.
+**1. Fill in the real, non-secret config** — already done on `main`
+   (commit `0647bca`, `TEMPLATE_PROJECT_NAME` is
+   `"Auto-Switchport-VLAN-Change"`) — shown here for the record and
+   for redoing this on a different Catalyst Center instance, not a
+   step you still need to run. Commit, then push.
    `config/catalyst_centers.json` itself needs NO manual edit here —
    it ships as `{}` and that's correct as-is; its `base_url` entries
    are pulled and composed automatically from NetBox by
@@ -268,10 +274,9 @@ reorder them):
    maintained file going stale):
 
 ```bash
-# helper/cc_client.py's TEMPLATE_PROJECT_NAME - currently the
-# placeholder "CHANGE-ME-ONCE-PROJECT-EXISTS" (ADR-0011 item 5). Once
-# the dedicated Catalyst Center project exists, set this to its exact,
-# case-sensitive name. (A quick CATALYST_JOB_TEMPLATE_PROJECT env var
+# helper/cc_client.py's TEMPLATE_PROJECT_NAME (ADR-0011 item 5) - set
+# to the real, dedicated Catalyst Center project's exact, case-
+# sensitive name. (A quick CATALYST_JOB_TEMPLATE_PROJECT env var
 # override exists for ad-hoc testing without a redeploy - see
 # helper/cli.py's build_context - but the real, lasting fix is this
 # constant, committed and tagged like any other code change.)
@@ -604,16 +609,18 @@ checkout path** (its own `registry.py` entry/`entry_point` config,
 M6 — a separate repo, not re-described here) — check that directly
 before expecting `netauto catalyst_job ...` to work end to end.
 
-**None of this has run on a real host yet.** `ansible-vault`
-availability, whether `sudo` from inside a systemd unit needs
-`requiretty` disabled, and the sudoers grant itself are all unverified
-— see `docs/ROADMAP.md`'s M7 entry. Testing happens on the tool
-owner's existing automation VM once this is pulled there, not this dev
-machine (no `sudo`/`systemd` here at all). `deploy()`'s own push is
-also still not built (`docs/adr/0011`) — `fire` will resolve a target
-device successfully and then write a `failed` audit event for the
-remaining, not-yet-built piece; that's expected until the deploy POST
-itself exists, not a setup mistake.
+**The Catalyst Center side is confirmed for real** (`docs/adr/0013`,
+2026-12-09) — a full `deploy()` call, end to end against a real test
+switch, including the completion poll. **This tool's own real-host
+deployment is NOT yet confirmed**, separately — the most recent
+`scripts/deploy.sh` attempt on the automation VM failed creating its
+own `.venv` (`pyproject.toml`'s `requires-python = ">=3.10"` not
+satisfied by whatever `python3` resolved to there, see
+`docs/ROADMAP.md`'s M7 entry) before it ever reached the live symlink
+swap. `ansible-vault` availability, whether `sudo` from inside a
+systemd unit needs `requiretty` disabled, and the sudoers grant itself
+remain unverified until that's resolved and a deploy actually
+completes.
 
 ## Inputs
 
@@ -684,12 +691,14 @@ and its ADR-0004/0005/0006/0007/0010/0011 amendments for the full
 event vocabulary. `rejected` (ADR-0011, real as of this change) is a
 KNOWN, anticipated guardrail — no tag on the template, an ambiguous
 tag, zero or multiple online devices under it — with `guard` naming
-which one. `failed` (ADR-0010) is `fire`'s own separate catch-all for
-anything else that can go wrong after `fired` is written (a bad
-credential decrypt, a connection error, the deploy POST/poll's own
-not-yet-built piece) - distinct from `rejected` (a known guardrail),
-`credential_invalid` (a clean auth rejection), and
-`configuration_error` (the instance itself vanished).
+which one. `failed` (ADR-0010) is `fire`'s own separate catch-all for anything
+else that can go wrong after `fired` is written (a bad credential
+decrypt, a connection error, an unparseable response) - also reused
+by the completion poll itself (ADR-0013) for an explicit deploy
+`FAILURE` or a poll budget exhausted with no terminal state ever
+seen, rather than a second, parallel outcome - distinct from
+`rejected` (a known guardrail), `credential_invalid` (a clean auth
+rejection), and `configuration_error` (the instance itself vanished).
 Written to `var/audit_log.jsonl` (`jobstore/audit_log.py`, doc 13's
 fixed schema — not `output_files/`, this tool has no Ansible role or
 `output_files/` convention). `armed` is written once at job creation;
@@ -725,11 +734,11 @@ helper/            This tool's helper (docs/adr/0003/0006/0007/0008/0009) -
                     (the non-secret instance registry), netbox_registry.py
                     (refresh-registry's own ansible-inventory call,
                     ADR-0009 - the one Ansible dependency in this tool),
-                    unit_install.py, cc_client.py (M4, ADR-0010/0011 -
-                    plain requests against Catalyst Center's REST API;
-                    list-templates/preview/status real, device
-                    resolution via template tags real, deploy() blocked
-                    on the actual deploy POST/poll only), cli.py - only
+                    unit_install.py, cc_client.py (M4 complete,
+                    ADR-0010/0011/0013 - plain requests against
+                    Catalyst Center's REST API; list-templates/preview/
+                    status/deploy all real, confirmed against a live
+                    deploy), cli.py - only
                     arm/stop actually need root now (ADR-0008);
                     refresh-registry needs root too, for an unrelated
                     reason (ADR-0009)
@@ -786,6 +795,7 @@ docs/
 - [docs/adr/0010-m4-catalyst-center-http-client.md](docs/adr/0010-m4-catalyst-center-http-client.md)
 - [docs/adr/0011-template-tag-required-single-device-hardcode.md](docs/adr/0011-template-tag-required-single-device-hardcode.md)
 - [docs/adr/0012-dedicated-vault-pass-not-shared.md](docs/adr/0012-dedicated-vault-pass-not-shared.md)
+- [docs/adr/0013-deploy-post-and-poll-real-shape.md](docs/adr/0013-deploy-post-and-poll-real-shape.md)
 - [docs/ROADMAP.md](docs/ROADMAP.md) — maturity tracked against
   [doc 10](https://github.com/plamen1/automation-design/blob/main/docs/10-implementation-roadmap.md)'s
   T1–T5 checkboxes.

@@ -27,7 +27,10 @@ verb-gating needed in `cli.py`'s `build_context` to keep that true.
 
 from __future__ import annotations
 
+import re
+import socket
 import sys
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Protocol
 
@@ -36,10 +39,37 @@ import requests
 from helper import tls_policy, vault_credential
 from helper.cc_registry import CatalystCenterInstance
 
+# docs/adr/0013 - the deploy POST's own response carries a field
+# LITERALLY named "deploymentId", but its value is a free-text status
+# sentence with the real deployment UUID embedded at the end (Cisco's
+# own typo, "Deployemnt", preserved verbatim rather than silently
+# corrected - it's their API's exact text, not ours), e.g.:
+#   "Deployment of  Template: <templateId>.ApplicableTargets:
+#    [<deviceId>]Template Deployemnt Id: <realDeploymentId>"
+# Confirmed via a real deploy, 2026-12-09 Postman testing. Extracting
+# the LAST UUID in the string, not the first - templateId/deviceId
+# both appear earlier in the same sentence.
+_UUID_RE = re.compile(
+    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+)
+
+
+def _extract_deployment_id(raw: str) -> str:
+    matches = _UUID_RE.findall(raw)
+    if not matches:
+        raise CatalystCenterError(
+            f"deploy response's 'deploymentId' field had no UUID in it: {raw!r}"
+        )
+    return matches[-1]
+
+
 AUTH_PATH = "/dna/system/api/v1/auth/token"
 LIST_TEMPLATES_PATH = "/dna/intent/api/v1/template-programmer/template"
 PREVIEW_PATH = "/dna/intent/api/v1/template-programmer/template/preview"
-DEPLOY_PATH = "/dna/intent/api/v2/template-programmer/template/deploy"
+# v1, not v2 - confirmed against a real deploy (2026-12-09 Postman
+# testing); v2 was ADR-0010's own best guess from Cisco's docs, never
+# actually exercised until now.
+DEPLOY_PATH = "/dna/intent/api/v1/template-programmer/template/deploy"
 STATUS_PATH = "/dna/intent/api/v1/template-programmer/template/deploy/status"
 # docs/adr/0011 - confirmed against a real instance via the tool
 # owner's own Postman testing, not guessed: GET .../template/{id}
@@ -343,24 +373,87 @@ class RequestsCatalystCenterClient:
     def deploy(
         self, instance: CatalystCenterInstance, template_id: str
     ) -> Dict[str, Any]:
-        # Real as of docs/adr/0011 - raises TargetResolutionRejected
-        # (a known, anticipated guardrail, mapped to the `rejected`
-        # audit action) if the template/device setup is wrong.
-        self.resolve_target_device(instance, template_id)
-        # Still not built: the actual deploy POST (targetInfo's exact
-        # field shape, forcePushTemplate's confirmed semantics) and the
-        # taskId -> deploymentId -> poll-to-terminal-state flow -
-        # neither has been exercised against a real deploy call yet
-        # (the tool owner's own Postman testing so far covers lookups,
-        # not the push itself). Raising here, not guessing those
-        # shapes, is the point - `_handle_fire`'s own catch-all records
-        # this as a clean `failed` audit event, not a silent no-op or a
-        # malformed push.
-        raise NotImplementedError(
-            "deploy() target device resolved, but the deploy POST + async "
-            "poll itself is not yet built - see catalyst_job_scheduler/"
-            "docs/ROADMAP.md's M4 entry"
+        """Real as of docs/adr/0013, confirmed against a live deploy
+        (2026-12-09). Raises `TargetResolutionRejected` (a known,
+        anticipated guardrail, mapped to the `rejected` audit action)
+        if the template/device setup is wrong - unchanged from before.
+
+        Polling to a terminal state is deliberately NOT done here -
+        that's `_handle_fire`'s own job (`helper/dispatch.py`), which
+        calls `status()` in a loop with this method's returned
+        `deployment_id`. Keeping this method a single POST, not a
+        blocking POST+poll, means `status()` stays the one method both
+        the fire-time flow and an operator's own manual `status` verb
+        call through - no duplicated polling logic in two places.
+        """
+        device = self.resolve_target_device(instance, template_id)
+
+        session = self._authenticated_session(instance)
+        template = self._request(
+            session,
+            "GET",
+            instance.base_url.rstrip("/") + f"{TEMPLATE_DETAIL_PATH}/{template_id}",
         )
+        # Falls back to the raw id only if a real template somehow has
+        # no "name" field - confirmed present on every real template
+        # seen so far (tshoot/log_output.txt), not expected to trigger.
+        template_name = template.get("name", template_id)
+
+        # docs/adr/0013 - these 4 are REAL Catalyst Center template
+        # variables (confirmed by the tool owner, not our own audit
+        # metadata) - the template's own CLI renders them into the
+        # device's running-config (an interface description) so a
+        # network engineer reading `show run` later can see which
+        # automation/user/template/time changed it, without needing
+        # this tool's own audit log. `username` is this SAME
+        # instance's own decrypted CC credential - re-decrypted here
+        # rather than threading it out of `_authenticated_session`
+        # (which 4 other methods call and don't need it from) to keep
+        # that method's signature untouched for all of them.
+        username, _password = vault_credential.decrypt_instance_credential(
+            self._vault_pass_path,
+            self._credentials_path,
+            instance.key,
+            ansible_vault_bin=self._ansible_vault_bin,
+        )
+        # Tool-owner-confirmed format (2026-12-09): the automation
+        # host's own configured local timezone, not UTC - e.g.
+        # "Dec 09 2026 15:36 EST". If the host's own TZ is misconfigured
+        # (left at UTC), %Z prints "UTC" here, not a silent wrong
+        # answer - visible in the rendered CLI itself if that happens.
+        now_str = datetime.now().astimezone().strftime("%b %d %Y %H:%M %Z")
+
+        body = {
+            "forcePushTemplate": True,
+            "isComposite": False,
+            "templateId": template_id,
+            "targetInfo": [
+                {
+                    "id": device["instanceUuid"],
+                    "type": "MANAGED_DEVICE_UUID",
+                    "params": {
+                        "automation_vm": socket.gethostname(),
+                        "template": template_name,
+                        "username": username,
+                        "time": now_str,
+                    },
+                }
+            ],
+        }
+        response = self._request(
+            session, "POST", instance.base_url.rstrip("/") + DEPLOY_PATH, json=body
+        )
+        raw_deployment_id = response.get("deploymentId")
+        if not isinstance(raw_deployment_id, str):
+            raise CatalystCenterError(
+                "deploy response did not contain a 'deploymentId' string: "
+                f"{response!r}"
+            )
+        return {
+            "deployment_id": _extract_deployment_id(raw_deployment_id),
+            "template_name": template_name,
+            "device_id": device["instanceUuid"],
+        }
 
     def status(
         self, instance: CatalystCenterInstance, deployment_id: str
