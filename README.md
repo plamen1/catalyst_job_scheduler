@@ -441,7 +441,29 @@ sudo -u "$OPERATOR" cat "$LIVE/config/catalyst_center_credentials.yml" 2>/dev/nu
 
 **4b. `var/`'s own runtime-state permissions — this is the one place
    this tool actually needs an ACL, not just `chown`/`chmod`.**
-   `var/` (`jobs/`, `claims/`, `audit_log.jsonl`) is owned
+
+   **Where `/opt/automation/shared/catalyst_job_scheduler` actually
+   comes from, so this isn't a path that just appears from nowhere**:
+   `scripts/deploy.sh` does a **tag-pinned, fresh-clone-per-release**
+   deploy (`releases/catalyst_job_scheduler/<tag>/`, a brand new
+   checkout every time, the live path just a symlink pointed at
+   whichever release is current — see that script's own header
+   comment, "What it does"). If `var/` (the job store, claims, audit
+   log) lived as an ordinary directory *inside* each release's own
+   checkout, every single redeploy would start with an empty `var/` —
+   wiping job history and the audit log on every tag — and an older
+   release kept around for `rollback.sh` would carry its own stale,
+   diverging copy. So `deploy.sh` pulls `var/` out of the release
+   structure entirely, into ONE permanent location every release, past
+   and present, symlinks into instead
+   (`$BASE_DIR/shared/$REPO_NAME` = `/opt/automation/shared/
+   catalyst_job_scheduler` — Capistrano's "shared directories"
+   pattern, doc 11 §11.4). This is real data that already exists the
+   moment anything has fired or been armed — not a placeholder, and
+   not something you create by hand; `deploy.sh` creates it on the
+   first deploy and never again afterward.
+
+   The permission problem itself: this directory is owned
    `gnoc-service:gnoc-service`, `2750`/`0644` — a plain owner/group/
    other mode can express exactly one user plus one group, and this
    path needs THREE independent grants: `gnoc-service` (owner, read+
@@ -452,12 +474,18 @@ sudo -u "$OPERATOR" cat "$LIVE/config/catalyst_center_credentials.yml" 2>/dev/nu
    write access, not just read, and joining it to `netauto-operators`
    would conflate two genuinely different trust tiers (doc 14 §14.2) —
    an ACL is the actual tool for "more than one identity needs its own
-   distinct grant on the same path," not a workaround. `deploy.sh`
-   sets this on every tag, automatically — shown here in full for the
-   same reason as every other permission step above:
+   distinct grant on the same path," not a workaround (automation-design
+   [doc 15 §15.5](https://github.com/plamen1/automation-design/blob/main/docs/15-directory-layout-and-file-permissions.md#155-reference-commands)).
+   `deploy.sh` sets this on every tag, automatically — shown here
+   against the REAL underlying directory, the same one `deploy.sh`
+   itself operates on directly (not through the release's own `var/`
+   symlink — setting permissions on a symlink's target vs. the symlink
+   itself is exactly the kind of ambiguity worth avoiding, so this
+   mirrors the script's own commands exactly rather than an equivalent-
+   looking variant):
 
 ```bash
-SHARED=/opt/automation/shared/catalyst_job_scheduler
+SHARED=/opt/automation/shared/catalyst_job_scheduler   # deploy.sh's own SHARED_DIR, see above for why this exists at all
 chown -R gnoc-service:gnoc-service "$SHARED/var"
 find "$SHARED/var" -mindepth 1 -maxdepth 1 -type d -exec chmod 2750 {} +
 find "$SHARED/var" -type f -exec chmod 0644 {} +
@@ -467,19 +495,30 @@ setfacl -R -m u:netauto-svc:rX "$SHARED/var"
 setfacl -R -d -m u:netauto-svc:rX "$SHARED/var"
 ```
 
-Verify the same way as every other step above — a visual check
+Verify through the LIVE path instead (`/opt/automation/
+catalyst_job_scheduler`, the same stable path `netauto`/the sudoers
+grants point at) — reading through its own `var/` symlink to the real
+directory above is unambiguous, and this is the path anything actually
+invoking this tool would use, not `$SHARED` directly. A visual check
 (`getfacl`) can look right while the mask entry suppresses the real
-grant:
+grant, so confirm functionally:
 
 ```bash
-sudo -u netauto-svc cat "$SHARED/var/jobs/"* >/dev/null 2>&1 \
+LIVE=/opt/automation/catalyst_job_scheduler
+sudo -u netauto-svc cat "$LIVE/var/jobs/"* >/dev/null 2>&1 \
   && echo "confirmed: netauto-svc can read var/jobs (status will work)" \
   || echo "netauto-svc still can't read var/jobs - 'netauto catalyst_job status ...' will fail; check the setfacl above ran"
 OPERATOR=nedplame2   # <- replace with a real netauto-operators member on this host
-sudo -u "$OPERATOR" cat "$SHARED/var/audit_log.jsonl" >/dev/null 2>&1 \
+sudo -u "$OPERATOR" cat "$LIVE/var/audit_log.jsonl" >/dev/null 2>&1 \
   && echo "confirmed: netauto-operators can read the audit log" \
   || echo "netauto-operators still can't read it - check the setfacl above ran"
 ```
+
+**If `var/jobs/` is still empty** (no job has ever been armed on this
+host yet), the first probe above has nothing to `cat` — that's
+expected, not a failure; re-run it after the first real `arm`, or
+substitute `ls -la "$LIVE/var/jobs"` to confirm traversal access alone
+in the meantime.
 
 **5. Populate `config/catalyst_centers.json` for real** — install and
    enable the daily timer, then trigger one refresh immediately rather
