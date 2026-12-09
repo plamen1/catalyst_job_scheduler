@@ -698,7 +698,21 @@ merged with tests and this file updated:
       them. Real testing happens on the tool owner's existing
       automation VM, once this is pulled there - not this dev machine.
 
-**Honest state, not "stable" and not tagged**: M1–M3 and M6 are
+**2026-12-09 — `v0.1.0` cut and pushed, the first real tag this repo
+has ever had.** Covers everything through this session's own vault-
+pass (ADR-0012), README permission/TLS-trust hardening, and the
+`netauto-svc`/`status` ACL fix. `TEMPLATE_PROJECT_NAME` is still the
+placeholder (the real Catalyst Center project doesn't exist yet) and
+TLS verification is still `false` (the enterprise CA bundle isn't
+installed anywhere yet) — tagging doesn't require either of those to
+be done first, just that whatever's actually on `main` is what you
+want `deploy.sh v0.1.0` to pin. Cut specifically so the tool owner can
+pull this onto the real automation VM and run the provisioning/deploy
+walkthrough for real — **still nothing confirmed as having actually
+run there as of this tag**, that's the next real update to this
+section, not this one.
+
+**Honest state, not "stable" despite now having a tag**: M1–M3 and M6 are
 complete and unit tested, but unverified against a real systemd host, a
 real sudo chain, or a real Catalyst Center 3.2.3 instance — none of
 which exist yet for this tool (same two-machine split
