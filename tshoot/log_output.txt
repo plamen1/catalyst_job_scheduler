@@ -756,3 +756,30 @@ https://{{cc-ntt}}/dna/intent/api/v1/template-programmer/template/deploy/status/
         }
     ]
 }
+arning: refs/tags/v0.1.0 c8bc27249d861362a93499bcfa3e1a7f67ad4832 is not a commit!
+Note: switching to 'e0e6e4b5d1cdbe960a17c0e43030644706c22d1d'.
+
+You are in 'detached HEAD' state. You can look around, make experimental
+changes and commit them, and you can discard any commits you make in this
+state without impacting any branches by switching back to a branch.
+
+If you want to create a new branch to retain commits you create, you may
+do so (now or later) by using -c with the switch command. Example:
+
+  git switch -c <new-branch-name>
+
+Or undo this operation with:
+
+  git switch -
+
+Turn off this advice by setting config variable advice.detachedHead to false
+
+==> Verifying the checkout is exactly tag v0.1.0 (not a same-named branch)
+==> Sanity-checking YAML in the new checkout
+==> Ensuring shared/ runtime-state directories exist (/opt/automation/shared/catalyst_job_scheduler)
+    var not found with real content in any candidate - creating empty (provision manually if real history was expected)
+==> Linking /opt/automation/releases/catalyst_job_scheduler/v0.1.0/catalyst_job_scheduler's runtime-state paths into shared/
+==> Setting ownership on the code tree (root:netauto-admins, read-only for everyone else)
+==> Narrowing credential-bearing paths (root:catalyst-job-vault, no 'other' access)
+==> Creating this release's own .venv and installing the package into it
+ERROR: Package 'catalyst-job-scheduler' requires
