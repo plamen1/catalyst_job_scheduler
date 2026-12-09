@@ -283,19 +283,50 @@ git tag v0.1.0 && git push origin v0.1.0   # first tag for this repo - adjust th
 ```
 
 **2. Accounts, this tool's own dedicated vault-pass, and sudoers, on
-   the VM, as root:**
+   the VM, as root** — `scripts/provision-accounts.sh` runs all of
+   this for you; the literal commands it runs are shown below in full
+   (automation-design [doc 06 §6.1](https://github.com/plamen1/automation-design/blob/main/docs/06-documentation-standards.md#61-per-tool-readme-required-every-tool) —
+   "the commands/steps themselves... stay, in full, because they're
+   part of *doing* the install"), not a second, parallel manual path —
+   run the script, don't retype these by hand:
 
 ```bash
 ./scripts/provision-accounts.sh
-# - creates gnoc-service
-# - creates the catalyst-job-vault group, adds gnoc-service + netauto-svc to it
-# - creates /etc/catalyst-center-automation-svc/.vault_pass (docs/adr/0012) -
-#   a NEW, randomly-generated master key, unique to this tool only,
-#   if one doesn't already exist (never overwrites an existing one -
-#   rotation is a deliberate, separate operation)
-# - confirms netauto-svc already exists
+```
 
-visudo -cf deploy/sudoers.d/netauto-svc    # ALWAYS validate before installing - arm/stop only now (ADR-0008)
+What that script actually does, in order:
+
+```bash
+# Creates gnoc-service (--system, no home, no login shell) if it
+# doesn't already exist (docs/adr/0003).
+useradd --system --no-create-home --shell /usr/sbin/nologin gnoc-service
+
+# Creates catalyst-job-vault (docs/adr/0012) and adds both accounts
+# that need it - netauto-svc for creation-time lookups, gnoc-service
+# for fire. Not vault-readers - this tool's own dedicated group.
+groupadd --system catalyst-job-vault
+usermod -aG catalyst-job-vault gnoc-service
+usermod -aG catalyst-job-vault netauto-svc
+
+# Creates this tool's own dedicated vault-pass - a NEW, randomly-
+# generated key, unique to this tool, only if one doesn't already
+# exist (never overwrites - rotation is a deliberate, separate step).
+mkdir -p /etc/catalyst-center-automation-svc
+( umask 077 && openssl rand -base64 48 > /etc/catalyst-center-automation-svc/.vault_pass )
+
+# Final ownership/mode - the directory is the real gate (doc 15
+# §15.1), the file's own mode is the second layer, not a substitute.
+chown root:catalyst-job-vault /etc/catalyst-center-automation-svc
+chmod 0750 /etc/catalyst-center-automation-svc
+chown root:catalyst-job-vault /etc/catalyst-center-automation-svc/.vault_pass
+chmod 0640 /etc/catalyst-center-automation-svc/.vault_pass
+```
+
+```bash
+# Also confirms netauto-svc already exists (netauto's own bootstrap,
+# not created here), then installs the one sudoers grant left after
+# ADR-0008 - arm/stop only, always validated before installing:
+visudo -cf deploy/sudoers.d/netauto-svc
 install -m 0440 -o root -g root deploy/sudoers.d/netauto-svc   /etc/sudoers.d/catalyst-job-netauto-svc
 ```
 
@@ -358,16 +389,32 @@ git push origin main
 git tag v0.1.1 && git push origin v0.1.1   # a second tag, since step 1's tag predates these files
 ```
 
-**4. Deploy the tag that actually has everything from steps 1 and 3 in it** —
-   `deploy.sh` itself narrows `authentication/` and
-   `config/catalyst_center_credentials.yml` back down to
-   `root:catalyst-job-vault`, `0750`/`0640` after cloning (the generic
-   code-tree pass it runs first leaves everything `0644`/world-
-   readable, which would otherwise silently expose both every single
-   release — this is automated, not a step to run by hand):
+**4. Deploy the tag that actually has everything from steps 1 and 3 in it:**
 
 ```bash
 sudo CATALYST_JOB_SCHEDULER_REPO_URL=<url> ./scripts/deploy.sh v0.1.1   # clones, builds .venv, installs bin/ wrappers + requirements.yml's collections
+```
+
+`deploy.sh`'s own generic code-tree pass sets everything to
+`0755`/`0644` — world-readable — before this tool's own two real
+secrets are re-narrowed. The literal commands it runs for that, shown
+here in full for the same reason as step 2 above (not a step to run by
+hand — `deploy.sh` already does this on every tag, automatically):
+
+```bash
+# authentication/ is narrowed as a WHOLE directory - every file under
+# it is credential-shaped (docs/adr/0012's own catalyst-job-vault
+# group, not root:root - the same two accounts step 2 already set up).
+chown -R root:catalyst-job-vault "$CHECKOUT_DIR/authentication"
+find "$CHECKOUT_DIR/authentication" -type d -exec chmod 0750 {} +
+find "$CHECKOUT_DIR/authentication" -type f -exec chmod 0640 {} +
+
+# config/catalyst_center_credentials.yml is narrowed by FILE, not by
+# sweeping config/ - that directory also holds genuinely non-secret
+# catalyst_centers.json/tls_policy.json that doc 15 says shouldn't be
+# locked down with no security benefit.
+chown root:catalyst-job-vault "$CHECKOUT_DIR/config/catalyst_center_credentials.yml"
+chmod 0640 "$CHECKOUT_DIR/config/catalyst_center_credentials.yml"
 ```
 
 **4a. Verify with functional probes, same reasoning as step 2a** — the
