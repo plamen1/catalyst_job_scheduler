@@ -638,3 +638,10 @@ https://{{cc-ntt}}/dna/intent/api/v1/template-programmer/template/?name=test-VLA
         ]
     }
 ]
+confirmed: gnoc-service can read the vault-pass
+confirmed: netauto-svc can read the vault-pass
+#ommited the pass#
+netauto-operators can still READ the vault-pass - that's a real gap, check catalyst-job-vault's own membership
+ && echo "confirmed: gnoc-service can read the CA bundle" \
+  || echo "gnoc-service still can't read it - check the chmod/chown above"
+confirmed: gnoc-service can read the CA bundle
