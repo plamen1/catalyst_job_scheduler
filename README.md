@@ -244,14 +244,15 @@ automation-design's shared vault-password bootstrap at all —
 randomly-generated vault-pass instead, created by step 2 below, not a
 fleet-wide prerequisite.
 
-**This repo has never been tagged.** `scripts/deploy.sh` clones a
-specific git *tag*, completely independent of any local working-
-directory edits — every config/credential change below has to be
-**committed, pushed, and included in a tag** before `deploy.sh` can
-pick it up; editing a file locally and running `deploy.sh` does
-nothing by itself. If no tag exists yet, cut the first one after step
-1 below (`git tag v0.1.0 && git push origin v0.1.0`, or whatever this
-program's own tagging convention is).
+**`scripts/deploy.sh` clones a specific git *tag*, completely
+independent of any local working-directory edits** — every config/
+credential change below has to be **committed, pushed, and included
+in a tag** before `deploy.sh` can pick it up; editing a file locally
+and running `deploy.sh` does nothing by itself. Steps 1 and 3 below
+don't have to happen in that numeric order — this repo's own real
+history has step 3's commit landed before step 1's — only that
+everything you want included in a given deploy is actually pushed to
+`main` before you cut the tag that covers it.
 
 One-time, in this order. Step 1 just needs a checkout with push
 access; steps 2 onward are on the automation VM, as root (step 3
@@ -279,7 +280,11 @@ $EDITOR helper/cc_client.py
 git add helper/cc_client.py
 git commit -m "Real Catalyst Center template project name"
 git push origin main
-git tag v0.1.0 && git push origin v0.1.0   # first tag for this repo - adjust the version as appropriate
+# Cut a new tag covering this once it's pushed (not necessarily v0.1.0 -
+# check `git tag -l` for whatever's already been cut; this step's own
+# commit can land in ANY tag, including one that already has step 3's
+# secrets in it from earlier - there's no required ordering between
+# the two).
 ```
 
 **2. Accounts, this tool's own dedicated vault-pass, and sudoers, on
@@ -386,13 +391,17 @@ ansible-vault encrypt --vault-password-file /etc/catalyst-center-automation-svc/
 git add config/catalyst_center_credentials.yml authentication/netbox_auth.yml
 git commit -m "Real Catalyst Center credential + NetBox read token (encrypted)"
 git push origin main
-git tag v0.1.1 && git push origin v0.1.1   # a second tag, since step 1's tag predates these files
+git tag v0.1.0 && git push origin v0.1.0   # check `git tag -l` first - don't recut a version that already exists
 ```
 
-**4. Deploy the tag that actually has everything from steps 1 and 3 in it:**
+**4. Deploy whichever tag actually has what you need in it** — check
+   `git tag -l` on the target machine (or `git ls-remote --tags`) for
+   the real current list rather than assuming a version number; `v0.1.0`
+   below is this repo's own first real tag as of 2026-12-09, not a
+   fixed convention:
 
 ```bash
-sudo CATALYST_JOB_SCHEDULER_REPO_URL=<url> ./scripts/deploy.sh v0.1.1   # clones, builds .venv, installs bin/ wrappers + requirements.yml's collections
+sudo CATALYST_JOB_SCHEDULER_REPO_URL=<url> ./scripts/deploy.sh v0.1.0   # clones, builds .venv, installs bin/ wrappers + requirements.yml's collections
 ```
 
 `deploy.sh`'s own generic code-tree pass sets everything to
@@ -572,8 +581,8 @@ $EDITOR config/tls_policy.json   # "verify": false -> true
 git add config/tls_policy.json
 git commit -m "Enable TLS verification against the installed enterprise CA bundle"
 git push origin main
-git tag v0.1.2 && git push origin v0.1.2
-sudo CATALYST_JOB_SCHEDULER_REPO_URL=<url> ./scripts/deploy.sh v0.1.2
+git tag v0.1.1 && git push origin v0.1.1   # next version after this repo's first real tag - check git tag -l first
+sudo CATALYST_JOB_SCHEDULER_REPO_URL=<url> ./scripts/deploy.sh v0.1.1
 ```
 
 `deploy/sudoers.d/gnoc-service` no longer exists (`docs/adr/0008`) —
