@@ -783,3 +783,20 @@ Turn off this advice by setting config variable advice.detachedHead to false
 ==> Narrowing credential-bearing paths (root:catalyst-job-vault, no 'other' access)
 ==> Creating this release's own .venv and installing the package into it
 ERROR: Package 'catalyst-job-scheduler' requires
+{
+  "forcePushTemplate": true,
+  "isComposite": false,
+  "templateId": "3c6511f2-17f7-4f62-962f-d7e1db78936e",
+  "targetInfo": [
+    {
+      "id": "2a979201-8f45-467e-82ea-51c85b97f952",
+      "type": "MANAGED_DEVICE_UUID",
+      "params": {
+        "automation_vm": "asbcolnai01",
+        "template": "test-VLAN-Change_2",
+        "username": "netauto-svc",
+        "time": "Dec 12 2026 1:00 EST"
+     }
+    }
+  ]
+}
