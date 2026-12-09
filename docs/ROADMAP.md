@@ -527,6 +527,44 @@ merged with tests and this file updated:
       read doc 06 §6.1 + doc 14 + doc 15 in full before drafting any
       new tool's own README/ADRs, rather than re-deriving the format
       or re-asking the tool owner per project.
+
+      **2026-12-09, same-day second follow-up: `scripts/deploy.sh` had
+      no step that actually BUILDS the checkout's own credential-file
+      permissions, only §2a verified the vault-pass directory
+      (tool-owner caught this directly - steps existed to verify, not
+      to set, every permission outside the vault-pass path).** Real
+      gap, confirmed by checking `aws_prefix_update`'s own
+      `scripts/deploy.sh`: that repo already hit and fixed this exact
+      issue (2026-10-20) - its own generic code-tree pass
+      (`0755`/`0644`, "other" can traverse/read) runs over credential-
+      bearing paths too, and nothing re-narrowed them until a
+      dedicated step was added. `catalyst_job_scheduler`'s own
+      `deploy.sh` had the generic pass but never got the matching
+      narrowing step, so `authentication/netbox_auth.yml` and
+      `config/catalyst_center_credentials.yml` would have ended up
+      world-readable (ciphertext, not plaintext, but doc 15 §15.2
+      treats category (b) the same regardless of encryption state)
+      after every single tagged release. Fixed: a new block narrows
+      `authentication/` (whole directory - every file under it is
+      credential-shaped) and `config/catalyst_center_credentials.yml`
+      specifically (by file, not by sweeping `config/` - that
+      directory also holds genuinely non-secret `catalyst_centers.json`/
+      `tls_policy.json` that shouldn't be locked down with no security
+      benefit) to `root:catalyst-job-vault`, `0750`/`0640`. README
+      gained a matching step "4a" with the same functional-probe
+      pattern as 2a/aws_prefix_update's own README.
+
+      **Also found while pulling the tool owner's own real-host test
+      log (`tshoot/log_output.txt`, commit `0877482`): step 2a's own
+      `OPERATOR` probe against the vault-pass printed the FAILURE
+      branch** ("netauto-operators can still READ the vault-pass").
+      Not yet root-caused - the leading hypothesis, given `netbox`'s
+      own 2026-11-11 finding of the identical false-positive shape
+      (an "arbitrary account" probe run as a `netauto-admins` member
+      rather than a genuinely narrow operator), is that the real
+      account substituted for `OPERATOR` on this host is broader than
+      a plain `netauto-operators` member - not yet confirmed. Flagged
+      to the tool owner directly rather than assumed either way.
 - [ ] **M5 — missed-job sweep + notifier.** Every Webex/syslog message
       includes `requester` (tool-owner-confirmed 2026-12-03 — tracked as
       a test assertion once the notifier exists).
