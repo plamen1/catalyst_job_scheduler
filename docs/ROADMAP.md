@@ -565,6 +565,36 @@ merged with tests and this file updated:
       account substituted for `OPERATOR` on this host is broader than
       a plain `netauto-operators` member - not yet confirmed. Flagged
       to the tool owner directly rather than assumed either way.
+
+      **2026-12-09, same day, third follow-up: the tool owner asked
+      directly whether this project needs an ACL at all, or whether
+      chown/chmod alone are enough - checking that properly surfaced a
+      real, confirmed functional gap, not just a style question.**
+      Every credential path (`/etc/catalyst-center-automation-svc/
+      .vault_pass`, `authentication/`, `config/catalyst_center_
+      credentials.yml`) only ever needs exactly ONE dedicated group
+      (`catalyst-job-vault`) as its reader, so plain chown/chmod is
+      genuinely sufficient there - no ACL needed, by design (ADR-0012
+      deliberately chose a single shared group specifically to avoid
+      needing one). `var/` is different: `status` runs directly as
+      `netauto-svc` (no sudo, docs/adr/0008) and calls
+      `store.load_job(ctx.jobs_dir, job_id)` - but `var/`'s directory
+      mode (`2750`, owner+group only) blocks "other" traversal
+      entirely, `netauto-svc` was never a member of `gnoc-service`'s
+      own group, and the existing ACL only ever granted
+      `netauto-operators`, never `netauto-svc`. **Confirmed: `netauto
+      catalyst_job status ...` would have failed with Permission
+      Denied on its very first real invocation** - not a theoretical
+      gap. Fixed: `deploy.sh` now also grants `u:netauto-svc:rX` on
+      `var/` via `setfacl`, alongside the existing
+      `g:netauto-operators:rX` grant - this IS the one place in this
+      tool that genuinely needs an ACL, not chown/chmod, because three
+      independent identities (owner `gnoc-service`, `netauto-svc`,
+      `netauto-operators`) each need their own distinct grant on the
+      same path, and a plain Unix mode can only ever express one user
+      plus one group. README gained a new step "4b" showing the
+      literal commands + a functional probe, same pattern as
+      everywhere else.
 - [ ] **M5 — missed-job sweep + notifier.** Every Webex/syslog message
       includes `requester` (tool-owner-confirmed 2026-12-03 — tracked as
       a test assertion once the notifier exists).

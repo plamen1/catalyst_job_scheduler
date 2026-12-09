@@ -127,7 +127,9 @@
 #      leave both world-readable on every single tagged release.
 #      The shared/ tree is owned by $SVC_USER (the account this tool's
 #      real invocations run as) with an ACL additionally granting
-#      $OPERATOR_GROUP read-only.
+#      $OPERATOR_GROUP read-only AND netauto-svc read-only (the latter
+#      is a real functional need, not belt-and-suspenders - `status`
+#      runs directly as netauto-svc, no sudo, and reads var/jobs).
 #   6. Atomically repoints the live symlink at the new release
 #      (`ln -sfn` replaces the link target in one syscall - no window
 #      where the live path points at nothing or a half-written target,
@@ -472,6 +474,27 @@ if id "$SVC_USER" >/dev/null 2>&1; then
     done
   else
     echo "deploy: WARNING - setfacl unavailable or group $OPERATOR_GROUP missing - operators will NOT be able to read shared/ (reports/audit log) until this is fixed" >&2
+  fi
+  # netauto-svc ACL, separate from the OPERATOR_GROUP one above - a
+  # real functional need, not a nice-to-have: `status` runs directly
+  # as netauto-svc (no sudo, docs/adr/0008) and calls
+  # `store.load_job(ctx.jobs_dir, job_id)` - plain Unix chown/chmod
+  # alone can't express this, because this directory already has an
+  # owning user (gnoc-service) AND an owning group (gnoc-service) AND
+  # now needs a THIRD, independent identity to read it too, without
+  # joining netauto-svc to gnoc-service's own group (that would also
+  # hand it gnoc-service's own write access, not just read) and
+  # without conflating it with netauto-operators (a human-operator
+  # tier, a different trust level entirely, doc 14 §14.2). This is
+  # exactly the case an ACL exists for - more than one user/group
+  # needs its own distinct grant on the same path.
+  if command -v setfacl >/dev/null 2>&1 && id netauto-svc >/dev/null 2>&1; then
+    for SHARED_PATH in $SHARED_PATHS; do
+      setfacl -R -m "u:netauto-svc:rX" "$SHARED_DIR/$SHARED_PATH"
+      setfacl -R -d -m "u:netauto-svc:rX" "$SHARED_DIR/$SHARED_PATH"
+    done
+  else
+    echo "deploy: WARNING - setfacl unavailable or netauto-svc missing - 'netauto catalyst_job status ...' will fail with Permission Denied reading var/jobs until this is fixed" >&2
   fi
 else
   echo "deploy: WARNING - service account $SVC_USER doesn't exist on this machine yet - $SHARED_DIR left as previously owned (override with CATALYST_JOB_SCHEDULER_SVC_USER if the real account is named differently)" >&2

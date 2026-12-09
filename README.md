@@ -439,6 +439,48 @@ sudo -u "$OPERATOR" cat "$LIVE/config/catalyst_center_credentials.yml" 2>/dev/nu
   || echo "confirmed: netauto-operators has no access to the credential file (expected)"
 ```
 
+**4b. `var/`'s own runtime-state permissions — this is the one place
+   this tool actually needs an ACL, not just `chown`/`chmod`.**
+   `var/` (`jobs/`, `claims/`, `audit_log.jsonl`) is owned
+   `gnoc-service:gnoc-service`, `2750`/`0644` — a plain owner/group/
+   other mode can express exactly one user plus one group, and this
+   path needs THREE independent grants: `gnoc-service` (owner, read+
+   write), `netauto-svc` (`status` calls `store.load_job()` directly,
+   no sudo — needs read), and `netauto-operators` (human visibility
+   into audit/job state — needs read). Joining `netauto-svc` to
+   `gnoc-service`'s own group would also hand it `gnoc-service`'s
+   write access, not just read, and joining it to `netauto-operators`
+   would conflate two genuinely different trust tiers (doc 14 §14.2) —
+   an ACL is the actual tool for "more than one identity needs its own
+   distinct grant on the same path," not a workaround. `deploy.sh`
+   sets this on every tag, automatically — shown here in full for the
+   same reason as every other permission step above:
+
+```bash
+SHARED=/opt/automation/shared/catalyst_job_scheduler
+chown -R gnoc-service:gnoc-service "$SHARED/var"
+find "$SHARED/var" -mindepth 1 -maxdepth 1 -type d -exec chmod 2750 {} +
+find "$SHARED/var" -type f -exec chmod 0644 {} +
+setfacl -R -m g:netauto-operators:rX "$SHARED/var"
+setfacl -R -d -m g:netauto-operators:rX "$SHARED/var"
+setfacl -R -m u:netauto-svc:rX "$SHARED/var"
+setfacl -R -d -m u:netauto-svc:rX "$SHARED/var"
+```
+
+Verify the same way as every other step above — a visual check
+(`getfacl`) can look right while the mask entry suppresses the real
+grant:
+
+```bash
+sudo -u netauto-svc cat "$SHARED/var/jobs/"* >/dev/null 2>&1 \
+  && echo "confirmed: netauto-svc can read var/jobs (status will work)" \
+  || echo "netauto-svc still can't read var/jobs - 'netauto catalyst_job status ...' will fail; check the setfacl above ran"
+OPERATOR=nedplame2   # <- replace with a real netauto-operators member on this host
+sudo -u "$OPERATOR" cat "$SHARED/var/audit_log.jsonl" >/dev/null 2>&1 \
+  && echo "confirmed: netauto-operators can read the audit log" \
+  || echo "netauto-operators still can't read it - check the setfacl above ran"
+```
+
 **5. Populate `config/catalyst_centers.json` for real** — install and
    enable the daily timer, then trigger one refresh immediately rather
    than waiting for its first `03:00` tick (this is the ONLY mechanism
