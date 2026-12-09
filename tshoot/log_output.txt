@@ -645,3 +645,114 @@ netauto-operators can still READ the vault-pass - that's a real gap, check catal
  && echo "confirmed: gnoc-service can read the CA bundle" \
   || echo "gnoc-service still can't read it - check the chmod/chown above"
 confirmed: gnoc-service can read the CA bundle
+https://{{cc-ntt}}/dna/intent/api/v1/tag/09a1edb5-159b-44f9-82c2-fb97dd2ebb72/member?memberType=networkdevice
+{
+    "response": [
+        {
+            "instanceUuid": "2a979201-8f45-467e-82ea-51c85b97f952",
+            "instanceId": 545910365,
+            "authEntityId": 545910365,
+            "authEntityClass": -927529445,
+            "instanceTenantId": "6a3e722a22c9fe58e0227e42",
+            "deployPending": "NONE",
+            "instanceVersion": 0,
+            "apManagerInterfaceIp": "",
+            "associatedWlcIp": "",
+            "bootDateTime": "2026-12-07 11:04:48",
+            "collectionInterval": "Global Default",
+            "collectionIntervalValue": "24:00:00",
+            "collectionStatus": "Managed",
+            "collectionTier": "Not Applicable",
+            "description": "Cisco IOS Software [IOSXE], Catalyst L3 Switch Software (CAT9K_LITE_IOSXE), Version 17.15.6, RELEASE SOFTWARE (fc2) Technical Support: http://www.cisco.com/techsupport Copyright (c) 1986-2026 by Cisco Systems, Inc. Compiled Wed 22-Jul-26 03:17 by mcpre",
+            "deviceSupportLevel": "Supported",
+            "dnsResolvedManagementAddress": "10.111.1.250",
+            "family": "Switches and Hubs",
+            "hostname": "inmum-rel-5fdc-test-sw01.corp.suth.com",
+            "interfaceCount": "0",
+            "inventoryStatusDetail": "<status><general code=\"SUCCESS\"/></status>",
+            "lastDeviceResyncStartTime": "2026-12-09 07:03:00",
+            "lastManagedResyncReasons": "Periodic",
+            "lastUpdateTime": 1796799828419,
+            "lastUpdated": "2026-12-09 07:03:48",
+            "lineCardCount": "0",
+            "lineCardId": "",
+            "macAddress": "d0:09:c8:40:37:80",
+            "managedAtleastOnce": false,
+            "managementIpAddress": "10.111.1.250",
+            "managementState": "Managed",
+            "memorySize": "NA",
+            "paddedMgmtIpAddress": " 10.111.  1.250",
+            "pendingSyncRequestsCount": "0",
+            "platformId": "C9200-48P",
+            "reachabilityFailureReason": "",
+            "reachabilityStatus": "Reachable",
+            "reasonsForDeviceResync": "Periodic",
+            "reasonsForPendingSyncRequests": "",
+            "role": "ACCESS",
+            "roleSource": "AUTO",
+            "serialNumber": "FOC26468969",
+            "series": "Cisco Catalyst 9200 Series Switches",
+            "snmpContact": "",
+            "snmpLocation": "",
+            "softwareType": "IOS-XE",
+            "softwareVersion": "17.15.6",
+            "syncRequestedByApp": "",
+            "tagCount": "0",
+            "type": "Cisco Catalyst 9200 Switch Stack",
+            "upTime": "1 day, 19:59:27.93",
+            "uptimeSeconds": 188060,
+            "vendor": "Cisco",
+            "displayName": "545910365"
+        }
+    ],
+    "version": "1.0"
+}
+
+https://{{cc-ntt}}/dna/intent/api/v1/template-programmer/template/deploy
+{
+  "forcePushTemplate": true,
+  "isComposite": false,
+  "templateId": "3c6511f2-17f7-4f62-962f-d7e1db78936e",
+  "targetInfo": [
+    {
+      "id": "2a979201-8f45-467e-82ea-51c85b97f952",
+      "type": "MANAGED_DEVICE_UUID"
+    }
+  ]
+}
+
+
+    "deploymentId": "Deployment of  Template: 3c6511f2-17f7-4f62-962f-d7e1db78936e.ApplicableTargets: [2a979201-8f45-467e-82ea-51c85b97f952]Template Deployemnt Id: 4019d92b-7c41-4fea-9267-d2ec9b137889",
+    "startTime": "",
+    "endTime": "",
+    "duration": "0 seconds"
+}
+
+https://{{cc-ntt}}/dna/intent/api/v1/template-programmer/template/deploy/status/4019d92b-7c41-4fea-9267-d2ec9b137889
+{
+    "deploymentId": "4019d92b-7c41-4fea-9267-d2ec9b137889",
+    "templateName": "test-VLAN-Change_2",
+    "templateId": "1717591e-a90f-4534-8322-a2f26f121d9c",
+    "templateVersion": "2",
+    "projectName": "VLAN Change Access Ports",
+    "status": "SUCCESS",
+    "startTime": "15:36:16 09/12/2026",
+    "endTime": "15:36:21 09/12/2026",
+    "duration": "0 minutes 4 seconds",
+    "devices": [
+        {
+            "deviceId": "2a979201-8f45-467e-82ea-51c85b97f952",
+            "name": "inmum-rel-5fdc-test-sw01.corp.suth.com",
+            "status": "SUCCESS",
+            "detailedStatusMessage": "Provisioning success for template test-VLAN-Change_2",
+            "startTime": "",
+            "endTime": "15:36:21 09/12/2026",
+            "ipAddress": "10.111.1.250",
+            "identifier": "2a979201-8f45-467e-82ea-51c85b97f952",
+            "targetType": "MANAGED_DEVICE_UUID",
+            "duration": "0 seconds",
+            "realizedClis": "int gi1/0/43\ndescription \"Test Catalyst CLI TEMPLATE 2\"",
+            "maskedTemplateConfig": "int gi1/0/43\ndescription \"Test Catalyst CLI TEMPLATE 2\""
+        }
+    ]
+}
