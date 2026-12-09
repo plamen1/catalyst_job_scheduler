@@ -358,10 +358,38 @@ git push origin main
 git tag v0.1.1 && git push origin v0.1.1   # a second tag, since step 1's tag predates these files
 ```
 
-**4. Deploy the tag that actually has everything from steps 1 and 3 in it:**
+**4. Deploy the tag that actually has everything from steps 1 and 3 in it** —
+   `deploy.sh` itself narrows `authentication/` and
+   `config/catalyst_center_credentials.yml` back down to
+   `root:catalyst-job-vault`, `0750`/`0640` after cloning (the generic
+   code-tree pass it runs first leaves everything `0644`/world-
+   readable, which would otherwise silently expose both every single
+   release — this is automated, not a step to run by hand):
 
 ```bash
 sudo CATALYST_JOB_SCHEDULER_REPO_URL=<url> ./scripts/deploy.sh v0.1.1   # clones, builds .venv, installs bin/ wrappers + requirements.yml's collections
+```
+
+**4a. Verify with functional probes, same reasoning as step 2a** — the
+   code-tree directory itself (`config/`) stays `0755`/world-
+   traversable on purpose (it also holds genuinely non-secret files -
+   `catalyst_centers.json`, `tls_policy.json` - that don't need
+   locking down), so only the two real secrets' own file/directory
+   modes matter here, not `config/`'s own:
+
+```bash
+LIVE=/opt/automation/catalyst_job_scheduler
+sudo -u gnoc-service cat "$LIVE/config/catalyst_center_credentials.yml" >/dev/null \
+  && echo "confirmed: gnoc-service can read the credential file" \
+  || echo "gnoc-service still can't read it - check deploy.sh's narrowing step ran"
+sudo -u netauto-svc cat "$LIVE/authentication/netbox_auth.yml" >/dev/null \
+  && echo "confirmed: netauto-svc can read the NetBox token file" \
+  || echo "netauto-svc still can't read it - check deploy.sh's narrowing step ran"
+
+OPERATOR=nedplame2   # <- replace with a real netauto-operators member on this host
+sudo -u "$OPERATOR" cat "$LIVE/config/catalyst_center_credentials.yml" 2>/dev/null \
+  && echo "netauto-operators can still READ the credential file - check deploy.sh's chown/chmod actually ran for this release" \
+  || echo "confirmed: netauto-operators has no access to the credential file (expected)"
 ```
 
 **5. Populate `config/catalyst_centers.json` for real** — install and

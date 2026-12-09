@@ -120,6 +120,11 @@
 #   5. Sets ownership: the code tree itself is root:$ADMIN_GROUP,
 #      read-only for everyone else - netauto-operators (or this tool's
 #      own equivalent) get NO write access to code/config at any point.
+#      authentication/ (whole directory) and config/catalyst_center_
+#      credentials.yml (the one real secret under config/) are then
+#      re-narrowed to root:catalyst-job-vault, 0750/0640, no "other"
+#      access - the blanket code-tree pass just above would otherwise
+#      leave both world-readable on every single tagged release.
 #      The shared/ tree is owned by $SVC_USER (the account this tool's
 #      real invocations run as) with an ACL additionally granting
 #      $OPERATOR_GROUP read-only.
@@ -379,6 +384,41 @@ find "$CHECKOUT_DIR" -type f -name "*.sh" -exec chmod 0755 {} +
 # as root.
 chown root:root "$CHECKOUT_DIR/bin/catalyst-job-helper" "$CHECKOUT_DIR/bin/catalyst-job-netauto-entrypoint"
 chmod 0755 "$CHECKOUT_DIR/bin/catalyst-job-helper" "$CHECKOUT_DIR/bin/catalyst-job-netauto-entrypoint"
+
+# Real gap, same shape aws_prefix_update already found and fixed for
+# itself (2026-10-20, see that repo's own scripts/deploy.sh comment):
+# the generic code-tree pass above (0755/0644 - "other" CAN traverse/
+# read) runs over this tool's OWN credential-bearing paths too, and
+# nothing had re-narrowed them - every tagged release silently left
+# authentication/netbox_auth.yml and config/catalyst_center_
+# credentials.yml world-readable (ciphertext, not plaintext, since
+# both are ansible-vault-encrypted - but doc 15 §15.2 treats category
+# (b) credential files the same way regardless of encryption state,
+# same defense-in-depth reasoning every sibling tool already applies).
+# `authentication/` is narrowed as a whole directory (every file under
+# it is credential-shaped, same call aws_prefix_update made rather
+# than hand-picking files - a hand-picked list is exactly the kind
+# that's already proven to miss something). `config/` is NOT narrowed
+# as a whole directory - unlike authentication/, it also holds
+# genuinely non-secret, legitimately operator-readable files
+# (catalyst_centers.json, tls_policy.json, both .example files) that
+# doc 15's own reasoning says shouldn't be locked down with no
+# security benefit - only the one real secret inside it is narrowed,
+# by file, not by sweeping the directory.
+echo "==> Narrowing credential-bearing paths (root:catalyst-job-vault, no 'other' access)"
+if getent group catalyst-job-vault >/dev/null 2>&1; then
+  if [ -d "$CHECKOUT_DIR/authentication" ]; then
+    chown -R root:catalyst-job-vault "$CHECKOUT_DIR/authentication"
+    find "$CHECKOUT_DIR/authentication" -type d -exec chmod 0750 {} +
+    find "$CHECKOUT_DIR/authentication" -type f -exec chmod 0640 {} +
+  fi
+  if [ -f "$CHECKOUT_DIR/config/catalyst_center_credentials.yml" ]; then
+    chown root:catalyst-job-vault "$CHECKOUT_DIR/config/catalyst_center_credentials.yml"
+    chmod 0640 "$CHECKOUT_DIR/config/catalyst_center_credentials.yml"
+  fi
+else
+  echo "deploy: WARNING - group catalyst-job-vault doesn't exist yet (run scripts/provision-accounts.sh first) - authentication/netbox_auth.yml and config/catalyst_center_credentials.yml are left world-readable (0644) after this deploy" >&2
+fi
 
 # This tool's own per-release venv (doc 11 §11.2 step 7 - one venv per
 # PROJECT, including netauto itself, never shared across them) - NOT
