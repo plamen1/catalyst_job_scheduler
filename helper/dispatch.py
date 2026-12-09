@@ -14,6 +14,7 @@ use.
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -52,6 +53,43 @@ ALLOWED_VERBS = (
 # executor's typical deploy+poll duration. Revisit then, not guessed
 # tighter or looser here without that data.
 FIRE_TOLERANCE = timedelta(minutes=5)
+
+# docs/adr/0013 - polling cadence/budget for a deploy to reach a
+# terminal state. The one real deploy this is built from completed in
+# 4 seconds; these defaults (60s total budget) are untested against a
+# genuinely slow or hung one - revisit once real timing data from more
+# than one real deploy exists, not guessed tighter or looser here.
+DEPLOY_POLL_INTERVAL_SECONDS = 2.0
+DEPLOY_POLL_MAX_ATTEMPTS = 30
+# Only these two are confirmed-real terminal values (2026-12-09
+# Postman testing only ever saw "SUCCESS") - anything else, including
+# an unrecognized string, is treated as still in progress and polled
+# again rather than guessed in either direction. If the attempt budget
+# runs out before either appears, _poll_deployment_status returns
+# whatever the last observed status was, unresolved - _handle_fire
+# treats that the same as an explicit "FAILURE" (fails loud, never
+# silently "completed").
+_DEPLOY_TERMINAL_STATUSES = frozenset({"SUCCESS", "FAILURE"})
+
+
+def _poll_deployment_status(
+    cc_client: CatalystCenterClient,
+    instance: CatalystCenterInstance,
+    deployment_id: str,
+) -> Dict[str, Any]:
+    """Standing requirement (docs/ROADMAP.md, tool-owner-stated
+    2026-12-08): `fire` must never write `completed` off the strength
+    of a successful deploy POST alone - it has to poll the deploy
+    status endpoint to an actual terminal state. This is that poll;
+    `_handle_fire` is the only caller.
+    """
+    status: Dict[str, Any] = {}
+    for _ in range(DEPLOY_POLL_MAX_ATTEMPTS):
+        status = cc_client.status(instance, deployment_id)
+        if status.get("status") in _DEPLOY_TERMINAL_STATUSES:
+            return status
+        time.sleep(DEPLOY_POLL_INTERVAL_SECONDS)
+    return status
 
 
 class HelperError(ValueError):
@@ -319,6 +357,14 @@ def _handle_fire(
 
     try:
         result = ctx.cc_client.deploy(instance, request.template_id)
+        # docs/adr/0013 - a successful POST is not completion; poll to
+        # an actual terminal state before this try block's own success
+        # path below is allowed to write `completed`. Any exception
+        # polling itself raises falls into the same catch-all `failed`
+        # handling below as a deploy()-time exception always has.
+        final_status = _poll_deployment_status(
+            ctx.cc_client, instance, result["deployment_id"]
+        )
     except CatalystCenterAuthRejected as exc:
         # ADR-0006 item 8: fail loud, no retry.
         audit_log.append_event(
@@ -352,8 +398,7 @@ def _handle_fire(
         # `fired` has ALREADY been written above - letting ANYTHING
         # else escape here (a bad credential decrypt, a malformed TLS
         # policy, a connection/timeout error, an unparseable response,
-        # deploy()'s own not-yet-built NotImplementedError while the
-        # target-device source is undecided, or a genuine bug) would
+        # or a genuine bug in deploy()/the poll loop itself) would
         # leave this occurrence's audit trail with no closing event at
         # all - a silent miss, exactly what ADR-0002 exists to prevent.
         # A bare `except Exception` is deliberate ONLY here, for that
@@ -368,15 +413,38 @@ def _handle_fire(
         )
         return {"job_id": job_id, "status": "failed"}
 
+    # docs/adr/0013 - the deploy POST succeeding is not completion;
+    # only an explicit, polled "SUCCESS" is. Anything else (an
+    # explicit "FAILURE", or the poll budget running out before
+    # either terminal value ever appeared) is a real failure, not a
+    # silent "completed" - same `failed` action the exception path
+    # above uses, so there's one outcome vocabulary for "the push
+    # itself didn't work," not two.
+    if final_status.get("status") != "SUCCESS":
+        audit_log.append_event(
+            ctx.audit_log_path,
+            action=audit_log.ACTION_FAILED,
+            job_id=job_id,
+            requester=request.requester,
+            occurrence_time=occurrence_key,
+            detail=(
+                "deploy did not reach a confirmed SUCCESS status "
+                f"(last observed: {final_status.get('status')!r})"
+            ),
+            deployment_id=result["deployment_id"],
+            result=final_status,
+        )
+        return {"job_id": job_id, "status": "failed", "result": final_status}
+
     audit_log.append_event(
         ctx.audit_log_path,
         action=audit_log.ACTION_COMPLETED,
         job_id=job_id,
         requester=request.requester,
         occurrence_time=occurrence_key,
-        result=result,
+        result=final_status,
     )
-    return {"job_id": job_id, "status": "completed", "result": result}
+    return {"job_id": job_id, "status": "completed", "result": final_status}
 
 
 def _handle_list_catalyst_centers(

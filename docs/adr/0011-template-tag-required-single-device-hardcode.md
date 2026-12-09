@@ -5,7 +5,11 @@
   "Still open" item (`deploy()`'s target-device source) and
   [ADR-0007](0007-catalyst-center-instance-registry-and-per-instance-credentials.md)/
   ROADMAP's 2026-12-02 "protected-device deny-list source-of-truth"
-  question, for the device-list half only.
+  question, for the device-list half only. **2026-12-09:**
+  [ADR-0013](0013-deploy-post-and-poll-real-shape.md) is `deploy()`
+  actually using this method's own returned device (`instanceUuid`) in
+  the real POST, confirmed against a live deploy - previously called
+  here only for its validation side effect, the return value discarded.
 - **Date:** 2026-12-08.
 - **Owner:** see README.md's own Owner section (TODO once assigned).
 

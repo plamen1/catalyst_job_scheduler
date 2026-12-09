@@ -12,7 +12,7 @@ real-run finding will live in `docs/findings/<component>.md` once
 there's a real executor to find bugs in. This file points at those
 rather than narrating them.
 
-## Current maturity: pre-T1 — M1/M2/M3/M6/M7 of 7 built (code only, nothing run on a real host yet), M4/M5 not yet started (2026-10-28, scope revised 2026-12-02, build started 2026-12-03)
+## Current maturity: pre-T1 — M1/M2/M3/M4/M6/M7 of 7 built (M4 confirmed against a live deploy 2026-12-09; nothing from M7 has actually completed on a real host yet - see its own entry), M5 not yet started (2026-10-28, scope revised 2026-12-02, build started 2026-12-03)
 
 This tool was scoped entirely through a design conversation before any
 Ansible role or Catalyst Center API integration was written (doc 11
@@ -211,11 +211,11 @@ merged with tests and this file updated:
       Ansible role around this helper or giving this tool a separate
       CLI outside `netauto`. M6 now has a real `entry_point` contract to
       wire into once M6 itself is built - not yet done.
-- [ ] **M4 — Catalyst Center client**, behind one module, mocked against
-      the documented 3.1.6-era request/response shapes (T1's own
-      caveat: unconfirmed against real 3.2.3). Template→device mapping
-      config, `MAX_SWITCHES_PER_JOB`/deny-list enforced at dispatch,
-      `credential_invalid` on a rejected auth call, no retry.
+- [x] **M4 — Catalyst Center client — complete as of ADR-0013,
+      2026-12-09.** `list_templates`/`preview`/`status`/device
+      resolution (ADR-0011)/`deploy()` (ADR-0013) are all real,
+      confirmed against a live deploy. `credential_invalid` on a
+      rejected auth call, no retry.
 
       **2026-12-07, ahead of M4 itself**: the tool owner asked directly
       how the master credential's *username* gets supplied, and how the
@@ -698,19 +698,108 @@ merged with tests and this file updated:
       them. Real testing happens on the tool owner's existing
       automation VM, once this is pulled there - not this dev machine.
 
+      **2026-12-09, first real `scripts/deploy.sh v0.1.0` attempt on
+      the automation VM - confirmed failure, not yet resolved.** Got
+      through account creation, credential-path narrowing, and
+      `var/`'s own shared-directory setup successfully, then died
+      creating this release's own `.venv`:
+      ```
+      ==> Creating this release's own .venv and installing the package into it
+      ERROR: Package 'catalyst-job-scheduler' requires
+      ```
+      (message cut off in the paste before showing the actual Python
+      version found). `pyproject.toml`'s `requires-python = ">=3.10"`
+      is almost certainly not satisfied by whatever bare `python3`
+      resolves to on that host - same version-skew shape this fleet
+      has hit before on other tools (doc 11 §11.4's own Python 3.9/
+      `ansible-lint` finding). Because `deploy.sh` runs under
+      `set -euo pipefail`, this means the script aborted right there -
+      **the live symlink was never swapped, the `var/` `setfacl`
+      grants never ran, `bin/` wrapper ownership never applied; nothing
+      from this attempt is actually live.** Needs `python3 --version`
+      (and any versioned alternative, `python3.10`/`python3.11`) on the
+      real VM to confirm what's actually available before fixing
+      `deploy.sh` to point at a specific interpreter instead of bare
+      `python3` - not guessed here. A separate, benign-looking
+      `warning: refs/tags/v0.1.0 ... is not a commit!` appeared just
+      before this in the same paste; the script got past the
+      tag-verification step right after it without aborting, so
+      treated as stale-ref noise, not re-investigated.
+
 **2026-12-09 — `v0.1.0` cut and pushed, the first real tag this repo
 has ever had.** Covers everything through this session's own vault-
 pass (ADR-0012), README permission/TLS-trust hardening, and the
-`netauto-svc`/`status` ACL fix. `TEMPLATE_PROJECT_NAME` is still the
-placeholder (the real Catalyst Center project doesn't exist yet) and
-TLS verification is still `false` (the enterprise CA bundle isn't
-installed anywhere yet) — tagging doesn't require either of those to
-be done first, just that whatever's actually on `main` is what you
-want `deploy.sh v0.1.0` to pin. Cut specifically so the tool owner can
-pull this onto the real automation VM and run the provisioning/deploy
-walkthrough for real — **still nothing confirmed as having actually
-run there as of this tag**, that's the next real update to this
-section, not this one.
+`netauto-svc`/`status` ACL fix. **Correction, same day**:
+`TEMPLATE_PROJECT_NAME` was NOT still the placeholder as first claimed
+here - checking the actual file directly found it had already been
+set to the real project's name (`"Auto-Switchport-VLAN-Change"`,
+commit `0647bca`, predating this tag) - a claim made from memory
+rather than re-checked, exactly the kind of thing this project's own
+convention says never to do. TLS verification is still `false` (the
+enterprise CA bundle isn't installed anywhere yet) - tagging doesn't
+require that to be done first, just that whatever's actually on
+`main` is what you want `deploy.sh v0.1.0` to pin. Cut specifically so
+the tool owner can pull this onto the real automation VM and run the
+provisioning/deploy walkthrough for real.
+
+**2026-12-09, ADR-0013 built — `deploy()` is real, confirmed against a
+live deploy.** The tool owner ran the actual deploy POST + status
+check in Postman against a real test switch
+(`inmum-rel-5fdc-test-sw01`), then added a `params` object to
+`targetInfo` and confirmed it too - tool-owner-stated: these are REAL
+Catalyst Center template variables (not this tool's own audit
+metadata), rendered into the device's own interface description so a
+network engineer reading `show run` can see which automation/user/
+template/time changed it. Resolved with
+[ADR-0013](https://github.com/plamen1/catalyst_job_scheduler/blob/main/docs/adr/0013-deploy-post-and-poll-real-shape.md):
+
+- `DEPLOY_PATH` corrected to `v1` (ADR-0010's own `v2` was a guess,
+  never exercised until now).
+- The POST body confirmed exactly - `forcePushTemplate: true`,
+  `isComposite: false` (both hardcoded), `targetInfo[0].params` with
+  4 fields: `automation_vm` (`socket.gethostname()`), `template` (the
+  template's own `name`, a second cheap GET rather than changing
+  `resolve_target_device()`'s own return type - that method is also
+  used by `arm`, which discards its return value entirely, and
+  several existing tests assert its current shape directly),
+  `username` (this instance's own decrypted CC credential, re-
+  decrypted independently rather than changing
+  `_authenticated_session()`'s signature - 4 other methods call it),
+  `time` (`datetime.now().astimezone().strftime("%b %d %Y %H:%M %Z")`,
+  the automation host's own local timezone, tool-owner-confirmed
+  format).
+- The response's own `"deploymentId"` field turned out to be a free-
+  text sentence with the real UUID embedded at the end (Cisco's own
+  typo, "Deployemnt", preserved verbatim), not a clean id - no
+  `taskId` indirection needed after all, simpler than ADR-0010's own
+  forum-sourced guess. New `_extract_deployment_id()` regexes out the
+  LAST UUID in the string.
+- `status()` needed no changes - its assumed shape was confirmed
+  exactly against the real `"SUCCESS"` response.
+- Polling to a terminal state lives in `_handle_fire`
+  (`helper/dispatch.py`'s new `_poll_deployment_status()`), not inside
+  `deploy()` - keeps `status()` as the one method both the fire-time
+  poll and an operator's own manual `status` verb share, no
+  duplicated polling logic. Only `"SUCCESS"`/`"FAILURE"` are treated
+  as terminal (`"FAILURE"` is an unconfirmed, defensive guess - only
+  `"SUCCESS"` was actually observed); anything else, including an
+  exhausted poll budget (30 attempts × 2s = 60s, both untested against
+  a genuinely slow/failing deploy), is treated as still in progress
+  until the budget runs out, then fails loud via the existing `failed`
+  audit action rather than a new one.
+
+6 new/changed tests (251 total, up from 245). `black`/`mypy`/`bandit`
+clean. **Real, separate, unresolved finding from the same session**:
+the real-host `scripts/deploy.sh` run that prompted this testing
+failed creating its own `.venv` - `pyproject.toml`'s own
+`requires-python = ">=3.10"` not satisfied by whatever `python3`
+resolved to on the automation VM - tracked below in M7's own entry,
+not fixed here (unrelated to the Catalyst Center API work above).
+**Still open**: whether `%Z`'s actual rendering on the real (Linux)
+automation VM produces something sensible in the device's own
+interface description - confirmed only that it's platform-dependent
+(this dev machine's own Windows Python prints a full name, not an
+abbreviation) - unverified on the real VM either way.
 
 **Honest state, not "stable" despite now having a tag**: M1–M3 and M6 are
 complete and unit tested, but unverified against a real systemd host, a

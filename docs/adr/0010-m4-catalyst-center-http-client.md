@@ -21,6 +21,11 @@
   automation-design's shared `/etc/automation-vault/vault-pass` - see
   [ADR-0012](0012-dedicated-vault-pass-not-shared.md); the field rename
   itself (`netbox_vault_pass_path` → `vault_pass_path`) is unaffected.
+  **2026-12-09:** this ADR's own title ("`deploy()` deferred") and
+  `DEPLOY_PATH`'s `v2` guess are both superseded by
+  [ADR-0013](0013-deploy-post-and-poll-real-shape.md) - `deploy()` is
+  real now, confirmed against a live deploy, and the real path is
+  `v1`.
 - **Date:** 2026-12-08.
 - **Owner:** see README.md's own Owner section (TODO once assigned).
 
