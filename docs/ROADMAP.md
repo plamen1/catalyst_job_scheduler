@@ -502,6 +502,31 @@ merged with tests and this file updated:
       that would need its own cross-repo design (which files, which
       accounts, `ansible-vault`'s own vault-ID support) before any
       sibling repo's instructions are touched - not guessed at here.
+
+      **2026-12-09, same-day follow-up flagged by the tool owner: the
+      README had no permission-verification or TLS-trust instructions
+      yet.** Added step "2a" - functional `sudo -u <account>`
+      read-probes against `/etc/catalyst-center-automation-svc/
+      .vault_pass` (both accounts that should read it, and one that
+      shouldn't), not just a visual `ls -ld` check, matching the
+      pattern `aws_prefix_update`'s own README already uses. Added a
+      new step 6 - install the real enterprise CA bundle at
+      `/etc/ssl/catalyst_job/enterprise-ca.pem` (public cert material,
+      world-readable, not vaulted) and flip `config/tls_policy.json`'s
+      `verify` to `true`, deliberately placed LAST (after the tool is
+      confirmed working with `verify: false`), tagged `v0.1.2`. Also
+      fixed a stale line claiming `tls_policy.json` was "not yet
+      consumed by anything, since M4 doesn't exist yet" - M4
+      (ADR-0010) has existed since the day before. Both patterns fed
+      back into automation-design itself: doc 06 §6.1 and doc 15 §15.5
+      now mandate functional verification probes (not a visual check)
+      for any README step introducing a new credential/secret
+      directory, doc 15 gained a new §15.7 (TLS/certificate trust is a
+      fourth, non-secret file category, generalized from this tool's
+      own ADR-0008/0010), and doc 11 gained a new, mandatory §11.0.1:
+      read doc 06 §6.1 + doc 14 + doc 15 in full before drafting any
+      new tool's own README/ADRs, rather than re-deriving the format
+      or re-asking the tool owner per project.
 - [ ] **M5 — missed-job sweep + notifier.** Every Webex/syslog message
       includes `requester` (tool-owner-confirmed 2026-12-03 — tracked as
       a test assertion once the notifier exists).

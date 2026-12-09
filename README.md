@@ -135,9 +135,11 @@ Ansible dependency.
   for the shape it documents, not a template to copy by hand). TLS
   verification
   (one fixed enterprise CA bundle + a verify toggle, currently `false`
-  pending that certificate's installation) is `config/tls_policy.json`
-  (`helper/tls_policy.py`, `docs/adr/0008`) — not yet consumed by
-  anything, since M4 doesn't exist yet. `JobRequest` only ever carries
+  pending that certificate's real installation — see "Service /
+  deploy" step 6 below) is `config/tls_policy.json`
+  (`helper/tls_policy.py`, `docs/adr/0008`) — consumed for real by
+  every live Catalyst Center call as of `docs/adr/0010`'s
+  `RequestsCatalystCenterClient`. `JobRequest` only ever carries
   the instance *key*; the helper resolves it against the registry and
   rejects an unknown one, so a request can never redirect the master
   credential at a URL/username of its own choosing. Operators are
@@ -297,6 +299,32 @@ visudo -cf deploy/sudoers.d/netauto-svc    # ALWAYS validate before installing -
 install -m 0440 -o root -g root deploy/sudoers.d/netauto-svc   /etc/sudoers.d/catalyst-job-netauto-svc
 ```
 
+**2a. Verify with functional probes, not a visual check** — `ls -ld`/
+   `getfacl` can both look right while a mask entry quietly suppresses
+   the real grant (automation-design
+   [doc 15 §15.5](https://github.com/plamen1/automation-design/blob/main/docs/15-directory-layout-and-file-permissions.md#155-reference-commands)).
+   Confirm both accounts that should read the new vault-pass actually
+   can, and that an arbitrary account can't — substitute a real
+   `netauto-operators` member for `OPERATOR` below, never leave a
+   `<...>`-bracketed placeholder in a pasted command (bash parses `<`
+   as input redirection, so a literal placeholder silently never
+   reaches `sudo` at all and prints a false pass):
+
+```bash
+sudo -u gnoc-service cat /etc/catalyst-center-automation-svc/.vault_pass >/dev/null \
+  && echo "confirmed: gnoc-service can read the vault-pass" \
+  || echo "gnoc-service still can't read it - check provision-accounts.sh's own chown/chmod"
+sudo -u netauto-svc cat /etc/catalyst-center-automation-svc/.vault_pass >/dev/null \
+  && echo "confirmed: netauto-svc can read the vault-pass" \
+  || echo "netauto-svc still can't read it - check group membership (getent group catalyst-job-vault)"
+
+OPERATOR=nedplame2   # <- replace with a real netauto-operators member on this host
+sudo -u "$OPERATOR" cat /etc/catalyst-center-automation-svc/.vault_pass 2>/dev/null \
+  && echo "netauto-operators can still READ the vault-pass - that's a real gap, check catalyst-job-vault's own membership" \
+  || echo "confirmed: netauto-operators has no access to the vault-pass (expected)"
+ls -ld /etc/catalyst-center-automation-svc   # confirm no "other" bits remain (0750)
+```
+
 **3. Create the two secret files** — whole-file `ansible-vault`-
    encrypted against the vault-pass step 2 just created
    (`/etc/catalyst-center-automation-svc/.vault_pass`), same pattern
@@ -349,6 +377,47 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now catalyst-job-registry-refresh.timer
 # Or run it once, immediately, the same call the timer makes:
 sudo /opt/automation/catalyst_job_scheduler/bin/catalyst-job-helper refresh-registry
+```
+
+**6. Install the enterprise CA bundle and flip TLS verification on —
+   do this once the tool is otherwise confirmed working against the
+   real Catalyst Center instance with `verify: false`, not before.**
+   `config/tls_policy.json` ships `"verify": false` deliberately
+   (`docs/adr/0008`/`0010`), a temporary, loudly-flagged placeholder,
+   not a permanent default — every real Catalyst Center instance is
+   signed by the same enterprise CA (automation-design
+   [doc 15 §15.7](https://github.com/plamen1/automation-design/blob/main/docs/15-directory-layout-and-file-permissions.md#157-a-fourth-category-tls-certificate-trust-material-not-secret)'s
+   generalized pattern, originated here). The bundle itself is public
+   certificate material, not a secret — no vault, no restrictive mode:
+
+```bash
+# On the VM, as root - get the real enterprise root/intermediate cert
+# (PEM) from whoever manages internal CA distribution first; this repo
+# doesn't ship one.
+sudo mkdir -p /etc/ssl/catalyst_job
+sudo chown root:root /etc/ssl/catalyst_job
+sudo chmod 0755 /etc/ssl/catalyst_job
+sudo install -m 0644 -o root -g root <the-real-enterprise-ca.pem> /etc/ssl/catalyst_job/enterprise-ca.pem
+
+# Confirm it's actually readable - world-readable on purpose (doc 15
+# §15.7: public cert material, locking it down gains nothing and
+# risks an operator being unable to diagnose a TLS failure):
+sudo -u gnoc-service cat /etc/ssl/catalyst_job/enterprise-ca.pem >/dev/null \
+  && echo "confirmed: gnoc-service can read the CA bundle" \
+  || echo "gnoc-service still can't read it - check the chmod/chown above"
+```
+
+```bash
+# Back in a checkout with push access - flip the toggle once (and
+# only once) the cert above is actually installed on every host this
+# tool runs on. This is the entire remaining step; no code change.
+$EDITOR config/tls_policy.json   # "verify": false -> true
+
+git add config/tls_policy.json
+git commit -m "Enable TLS verification against the installed enterprise CA bundle"
+git push origin main
+git tag v0.1.2 && git push origin v0.1.2
+sudo CATALYST_JOB_SCHEDULER_REPO_URL=<url> ./scripts/deploy.sh v0.1.2
 ```
 
 `deploy/sudoers.d/gnoc-service` no longer exists (`docs/adr/0008`) —
