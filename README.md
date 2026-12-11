@@ -116,11 +116,21 @@ Ansible dependency.
   same ansible-vault pattern `aws_prefix_update`/`netbox` already use
   for their own device/API credentials, decrypted with this tool's
   own dedicated, randomly-generated vault-pass
-  (`/etc/catalyst-center-automation-svc/.vault_pass`, `docs/adr/0012` —
-  not automation-design's shared `vault-readers`/
+  (`docs/adr/0012` — not automation-design's shared `vault-readers`/
   `/etc/automation-vault/vault-pass` design, which turned out to never
-  have actually been migrated to on the real host) — no `systemd-creds`
-  anywhere in this tool anymore. See
+  have actually been migrated to on the real host). **The vault-pass
+  itself is sealed at rest via `systemd-creds`** (`/etc/catalyst-
+  center-automation-svc/vault_pass.cred`, `docs/adr/0014`, 2026-12-11)
+  — a real plaintext-exposure incident on this same host (an ACL
+  command meant for `var/` instead landed on the real system `/var`)
+  is what prompted this: `systemd-creds` is back in this tool, but for
+  a genuinely different reason than `docs/adr/0006`'s original,
+  retired use (decrypting the device credential itself, which needed
+  root) — this time sealing only the master vault-pass that unlocks
+  the ansible-vault files, consumed via `LoadCredentialEncrypted=` for
+  `fire`/`refresh-registry` and a fixed, wildcard-free `sudo -n
+  systemd-creds decrypt` grant for `netauto-svc`'s own direct calls.
+  See
   `config/catalyst_center_credentials.example.yml` for the shape and
   how to create the real file. The BASE URL for the same instance is
   **not** secret, and lives separately in the git-tracked
@@ -244,7 +254,18 @@ Unlike every sibling tool, this one does **not** depend on
 automation-design's shared vault-password bootstrap at all —
 `docs/adr/0012` (2026-12-08) gives this tool its own dedicated,
 randomly-generated vault-pass instead, created by step 2 below, not a
-fleet-wide prerequisite.
+fleet-wide prerequisite. **`docs/adr/0014` (2026-12-11) takes that one
+step further: the vault-pass itself is never written to disk as
+plaintext at all** — `systemd-creds` seals it at rest, and the real
+password only ever exists in memory, briefly, while something is
+actually asking systemd to unseal it. This was prompted by a real
+finding, not a hypothetical: a permission/ACL command meant for this
+tool's own `var/` runtime-state directory instead landed on the real
+system `/var` (see `docs/adr/0014`'s own Context) — the kind of
+mistake that, against a plaintext vault-pass file, hands out the
+master key outright with no further step needed. Sealing it means the
+identical class of mistake, aimed at the vault-pass file itself,
+leaks nothing.
 
 **`scripts/deploy.sh` clones a specific git *tag*, completely
 independent of any local working-directory edits** — every config/
@@ -311,31 +332,39 @@ What that script actually does, in order:
 # doesn't already exist (docs/adr/0003).
 useradd --system --no-create-home --shell /usr/sbin/nologin gnoc-service
 
-# Creates catalyst-job-vault (docs/adr/0012) and adds both accounts
-# that need it - netauto-svc for creation-time lookups, gnoc-service
-# for fire. Not vault-readers - this tool's own dedicated group.
+# catalyst-job-vault (docs/adr/0012) still exists, but its job shrinks
+# to gating read access to the two ENCRYPTED credential files (step 3
+# below) now - docs/adr/0014 moves the vault-PASS itself off plain
+# group-gated permissions entirely (see the sealed version just below).
 groupadd --system catalyst-job-vault
 usermod -aG catalyst-job-vault gnoc-service
 usermod -aG catalyst-job-vault netauto-svc
 
 # Creates this tool's own dedicated vault-pass - a NEW, randomly-
-# generated key, unique to this tool, only if one doesn't already
-# exist (never overwrites - rotation is a deliberate, separate step).
+# generated key, unique to this tool, SEALED at rest (docs/adr/0014) -
+# only if one doesn't already exist (never overwrites - rotation is a
+# deliberate, separate step). Piped straight into systemd-creds; never
+# touches disk as plaintext, not even transiently.
 mkdir -p /etc/catalyst-center-automation-svc
-( umask 077 && openssl rand -base64 48 > /etc/catalyst-center-automation-svc/.vault_pass )
+openssl rand -base64 48 | systemd-creds encrypt --name=vault_pass - /etc/catalyst-center-automation-svc/vault_pass.cred
 
-# Final ownership/mode - the directory is the real gate (doc 15
-# §15.1), the file's own mode is the second layer, not a substitute.
-chown root:catalyst-job-vault /etc/catalyst-center-automation-svc
-chmod 0750 /etc/catalyst-center-automation-svc
-chown root:catalyst-job-vault /etc/catalyst-center-automation-svc/.vault_pass
-chmod 0640 /etc/catalyst-center-automation-svc/.vault_pass
+# Final ownership/mode - root:root, 0600/0700, no group or ACL grant
+# of any kind. Nothing but root (and, through it, systemd's own
+# LoadCredentialEncrypted= machinery) needs to touch this file or
+# directory directly - the one way anything else reaches the real
+# password is the single, fixed sudoers grant installed below.
+chown root:root /etc/catalyst-center-automation-svc /etc/catalyst-center-automation-svc/vault_pass.cred
+chmod 0700 /etc/catalyst-center-automation-svc
+chmod 0600 /etc/catalyst-center-automation-svc/vault_pass.cred
 ```
 
 ```bash
 # Also confirms netauto-svc already exists (netauto's own bootstrap,
-# not created here), then installs the one sudoers grant left after
-# ADR-0008 - arm/stop only, always validated before installing:
+# not created here), then installs the sudoers grants - arm/stop
+# (ADR-0008) PLUS the one fixed, wildcard-free systemd-creds decrypt
+# grant docs/adr/0014 adds for netauto-svc's own direct, non-unit
+# status/preview/list-templates calls - always validated before
+# installing:
 visudo -cf deploy/sudoers.d/netauto-svc
 install -m 0440 -o root -g root deploy/sudoers.d/netauto-svc   /etc/sudoers.d/catalyst-job-netauto-svc
 ```
@@ -344,33 +373,58 @@ install -m 0440 -o root -g root deploy/sudoers.d/netauto-svc   /etc/sudoers.d/ca
    `getfacl` can both look right while a mask entry quietly suppresses
    the real grant (automation-design
    [doc 15 §15.5](https://github.com/plamen1/automation-design/blob/main/docs/15-directory-layout-and-file-permissions.md#155-reference-commands)).
-   Confirm both accounts that should read the new vault-pass actually
-   can, and that an arbitrary account can't — substitute a real
+   There's no plaintext file to `cat` anymore (docs/adr/0014) — confirm
+   through the real mechanism instead: the two accounts that need the
+   password should get it back from the actual decrypt path, and an
+   arbitrary account should get nothing at all from either the sealed
+   file directly or the sudo-gated script. Substitute a real
    `netauto-operators` member for `OPERATOR` below, never leave a
    `<...>`-bracketed placeholder in a pasted command (bash parses `<`
    as input redirection, so a literal placeholder silently never
    reaches `sudo` at all and prints a false pass):
 
 ```bash
-sudo -u gnoc-service cat /etc/catalyst-center-automation-svc/.vault_pass >/dev/null \
-  && echo "confirmed: gnoc-service can read the vault-pass" \
-  || echo "gnoc-service still can't read it - check provision-accounts.sh's own chown/chmod"
-sudo -u netauto-svc cat /etc/catalyst-center-automation-svc/.vault_pass >/dev/null \
-  && echo "confirmed: netauto-svc can read the vault-pass" \
-  || echo "netauto-svc still can't read it - check group membership (getent group catalyst-job-vault)"
+# netauto-svc's own real decrypt path (docs/adr/0014) - the exact
+# command the sudoers grant above authorizes, same one
+# bin/catalyst-job-vault-pass-script wraps for ansible-vault's own
+# benefit once this tool is actually deployed (step 4) - tested
+# directly here since nothing's deployed to $LIVE yet at this point in
+# the flow. sudo -n, so a missing/misconfigured grant fails loud
+# instead of hanging.
+sudo -u netauto-svc sudo -n /usr/bin/systemd-creds decrypt --name=vault_pass /etc/catalyst-center-automation-svc/vault_pass.cred >/dev/null \
+  && echo "confirmed: netauto-svc can decrypt the vault-pass via the sudo-gated grant" \
+  || echo "netauto-svc still can't - check /etc/sudoers.d/catalyst-job-netauto-svc was installed"
+
+# gnoc-service never uses the script at all in real life - it gets the
+# password from systemd's own LoadCredentialEncrypted= inside the
+# fire-time unit (scheduling/units.py), which only exists while that
+# unit is actually running. Confirm the SEALED file itself instead:
+# gnoc-service should NOT be able to read or decrypt it directly.
+sudo -u gnoc-service cat /etc/catalyst-center-automation-svc/vault_pass.cred >/dev/null 2>&1 \
+  && echo "gnoc-service can read the sealed file directly - unexpected, check chown/chmod (should be root:root)" \
+  || echo "confirmed: gnoc-service cannot read the sealed file directly (expected - it only ever sees the decrypted value inside its own unit's \$CREDENTIALS_DIRECTORY)"
 
 OPERATOR=nedplame2   # <- replace with a real netauto-operators member on this host
-sudo -u "$OPERATOR" cat /etc/catalyst-center-automation-svc/.vault_pass 2>/dev/null \
-  && echo "netauto-operators can still READ the vault-pass - that's a real gap, check catalyst-job-vault's own membership" \
-  || echo "confirmed: netauto-operators has no access to the vault-pass (expected)"
-ls -ld /etc/catalyst-center-automation-svc   # confirm no "other" bits remain (0750)
+sudo -u "$OPERATOR" cat /etc/catalyst-center-automation-svc/vault_pass.cred >/dev/null 2>&1 \
+  && echo "netauto-operators can read the sealed ciphertext - not itself a secret leak (useless without systemd's own key), but still check chown/chmod" \
+  || echo "confirmed: netauto-operators has no access to the sealed file (expected)"
+sudo -u "$OPERATOR" sudo -n /usr/bin/systemd-creds decrypt --name=vault_pass /etc/catalyst-center-automation-svc/vault_pass.cred >/dev/null 2>&1 \
+  && echo "netauto-operators can run the decrypt command via sudo - that's a real gap, check /etc/sudoers.d/catalyst-job-netauto-svc only grants netauto-svc" \
+  || echo "confirmed: netauto-operators cannot invoke the decrypt command (expected)"
+ls -ld /etc/catalyst-center-automation-svc   # confirm no "other" bits remain (0700)
 ```
 
 **3. Create the two secret files** — whole-file `ansible-vault`-
-   encrypted against the vault-pass step 2 just created
-   (`/etc/catalyst-center-automation-svc/.vault_pass`), same pattern
+   encrypted against the vault-pass step 2 just created, same pattern
    every sibling tool uses, just with this tool's own key instead of a
-   shared one:
+   shared one. Run this as root (same account as step 2) — `ansible-
+   vault`'s `--vault-password-file` accepts an executable "vault
+   password script" and runs it, using its stdout as the password
+   (ansible-core's own documented mechanism, not something built for
+   this tool); `bin/catalyst-job-vault-pass-script` is that script, and
+   its own `sudo -n systemd-creds decrypt` call succeeds trivially for
+   root (sudo as root is a no-op) the same way it does for netauto-svc
+   via the dedicated grant step 2 installed:
 
 ```bash
 # config/catalyst_center_credentials.yml - username+password per
@@ -382,7 +436,7 @@ ls -ld /etc/catalyst-center-automation-svc   # confirm no "other" bits remain (0
 # config/catalyst_center_credentials.example.yml for the shape:
 cp config/catalyst_center_credentials.example.yml config/catalyst_center_credentials.yml
 $EDITOR config/catalyst_center_credentials.yml
-ansible-vault encrypt --vault-password-file /etc/catalyst-center-automation-svc/.vault_pass \
+ansible-vault encrypt --vault-password-file bin/catalyst-job-vault-pass-script \
     config/catalyst_center_credentials.yml
 
 # authentication/netbox_auth.yml - the read-only NetBox token
@@ -390,7 +444,7 @@ ansible-vault encrypt --vault-password-file /etc/catalyst-center-automation-svc/
 # (step 5) - see authentication/netbox_auth.example.yml:
 cp authentication/netbox_auth.example.yml authentication/netbox_auth.yml
 $EDITOR authentication/netbox_auth.yml
-ansible-vault encrypt --vault-password-file /etc/catalyst-center-automation-svc/.vault_pass \
+ansible-vault encrypt --vault-password-file bin/catalyst-job-vault-pass-script \
     authentication/netbox_auth.yml
 
 git add config/catalyst_center_credentials.yml authentication/netbox_auth.yml
@@ -500,6 +554,14 @@ sudo -u "$OPERATOR" cat "$LIVE/config/catalyst_center_credentials.yml" 2>/dev/nu
 
 ```bash
 SHARED=/opt/automation/shared/catalyst_job_scheduler   # deploy.sh's own SHARED_DIR, see above for why this exists at all
+# Real-usage-caught gap (2026-12-11): an unset/empty $SHARED here
+# silently turns every command below into one against the REAL system
+# /var instead - bash does not error on an unset variable by default.
+# A copy-pasted setfacl -R against /var happened exactly this way on
+# this host once already (see docs/adr/0014's Context) - refuse up
+# front rather than let it happen again.
+: "${SHARED:?SHARED must be set to the real shared path, not /var}"
+[ -d "$SHARED/var" ] || { echo "refusing: $SHARED/var doesn't exist - check SHARED is set correctly above, don't proceed" >&2; exit 1; }
 chown -R gnoc-service:gnoc-service "$SHARED/var"
 find "$SHARED/var" -mindepth 1 -maxdepth 1 -type d -exec chmod 2750 {} +
 find "$SHARED/var" -type f -exec chmod 0644 {} +

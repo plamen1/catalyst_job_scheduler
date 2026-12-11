@@ -384,8 +384,16 @@ find "$CHECKOUT_DIR" -type f -name "*.sh" -exec chmod 0755 {} +
 # doc 14 §14.4's own reasoning for netauto-launcher applies identically:
 # nobody but root should be able to write the file sudo is about to run
 # as root.
-chown root:root "$CHECKOUT_DIR/bin/catalyst-job-helper" "$CHECKOUT_DIR/bin/catalyst-job-netauto-entrypoint"
-chmod 0755 "$CHECKOUT_DIR/bin/catalyst-job-helper" "$CHECKOUT_DIR/bin/catalyst-job-netauto-entrypoint"
+#
+# bin/catalyst-job-vault-pass-script (docs/adr/0014) joins them here
+# for the identical reason, even though it isn't itself a sudoers
+# target - it's an ansible-vault "vault password script" (must be
+# executable, no .sh suffix either, same generic-pattern dodge) whose
+# own body runs a fixed `sudo -n systemd-creds decrypt` - nobody but
+# root should be able to rewrite what that privileged chain actually
+# executes, same reasoning as the other two.
+chown root:root "$CHECKOUT_DIR/bin/catalyst-job-helper" "$CHECKOUT_DIR/bin/catalyst-job-netauto-entrypoint" "$CHECKOUT_DIR/bin/catalyst-job-vault-pass-script"
+chmod 0755 "$CHECKOUT_DIR/bin/catalyst-job-helper" "$CHECKOUT_DIR/bin/catalyst-job-netauto-entrypoint" "$CHECKOUT_DIR/bin/catalyst-job-vault-pass-script"
 
 # Real gap, same shape aws_prefix_update already found and fixed for
 # itself (2026-10-20, see that repo's own scripts/deploy.sh comment):

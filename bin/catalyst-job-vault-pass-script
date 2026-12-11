@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# ansible-vault "vault password script" (docs/adr/0014) - executed by
+# `ansible-vault view --vault-password-file=<this file>` whenever
+# `vault_pass_path` resolves here (helper/cli.py's build_context, the
+# branch taken when there's no systemd LoadCredentialEncrypted=
+# context to read from instead - netauto-svc's own direct, non-unit
+# `status`/`preview`/`list-templates` calls, docs/adr/0008). This is an
+# ansible-core feature, not something built for this tool specifically
+# - "if the vault password file is executable, run it and use its own
+# stdout as the password" (see ansible-vault's own docs on vault
+# password client scripts). Never prints anything but the password
+# itself to stdout - any error/diagnostic goes to stderr instead, per
+# that same convention, so a caller capturing this script's stdout as
+# the password can never accidentally capture a human-readable error
+# message as if it were the real key.
+#
+# Deliberately NOT systemd-creds decrypt run directly as whichever
+# account called this script (netauto-svc) - that account has no
+# access to the sealing key (host-key file or TPM2) and shouldn't;
+# granting it that would be a bigger privilege than the one this
+# removes (see docs/adr/0014's own "Alternatives considered"). `sudo
+# -n` escalates ONLY the one fixed, wildcard-free command below -
+# deploy/sudoers.d/netauto-svc's own grant - never an interactive
+# prompt (`-n`): if sudoers isn't configured for this exact command,
+# this fails loud immediately instead of hanging.
+set -euo pipefail
+
+exec sudo -n /usr/bin/systemd-creds decrypt --name=vault_pass /etc/catalyst-center-automation-svc/vault_pass.cred

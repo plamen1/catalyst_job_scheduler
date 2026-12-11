@@ -62,6 +62,13 @@ def test_render_service_unit_runs_as_gnoc_service_directly_no_sudo():
     assert "NoNewPrivileges=true" in text
     assert "RuntimeDirectory=catalyst-job-scheduler" in text
     assert "HOME=/run/catalyst-job-scheduler" in text
+    # docs/adr/0014 - systemd/PID1 decrypts the sealed vault-pass
+    # before ExecStart= runs; gnoc-service never touches the ciphertext
+    # or any group-gated plaintext file directly.
+    assert (
+        "LoadCredentialEncrypted=vault_pass:/etc/catalyst-center-automation-svc/vault_pass.cred"
+        in text
+    )
     assert (
         "ExecStart=/opt/automation/catalyst_job_scheduler/helper fire cj-abc123" in text
     )
