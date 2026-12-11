@@ -800,3 +800,7 @@ ERROR: Package 'catalyst-job-scheduler' requires
     }
   ]
 }
+Dec  9 09:56:35 asbcolnai01 sudo[1452673]: nedplame : TTY=pts/0 ; PWD=/opt/automation/catalyst_job_scheduler ; USER=root ; COMMAND=/bin/setfacl -R -m g:netauto-operators:rX /var
+Dec  9 09:56:35 asbcolnai01 sudo[1452676]: nedplame : TTY=pts/0 ; PWD=/opt/automation/catalyst_job_scheduler ; USER=root ; COMMAND=/bin/setfacl -R -d -m g:netauto-operators:rX /var
+Dec  9 09:56:35 asbcolnai01 sudo[1452679]: nedplame : TTY=pts/0 ; PWD=/opt/automation/catalyst_job_scheduler ; USER=root ; COMMAND=/bin/setfacl -R -m u:netauto-svc:rX /var
+Dec  9 09:56:36 asbcolnai01 sudo[1452682]: nedplame : TTY=pts/0 ; PWD=/opt/automation/catalyst_job_scheduler ; USER=root ; COMMAND=/bin/setfacl -R -d -m u:netauto-svc:rX /var
