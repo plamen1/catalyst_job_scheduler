@@ -45,3 +45,17 @@
 # match this deployment without any injected environment.
 netauto-svc ALL=(root) NOPASSWD: /opt/automation/catalyst_job_scheduler/bin/catalyst-job-helper arm --request *
 netauto-svc ALL=(root) NOPASSWD: /opt/automation/catalyst_job_scheduler/bin/catalyst-job-helper stop *
+
+# docs/adr/0014 - the ONE new grant the sealed-vault-pass redesign
+# needs, and deliberately a FIXED command with no wildcard at all
+# (unlike the two lines above): netauto-svc's own direct, non-unit
+# calls (`status`/`preview`/`list-templates`) have no systemd unit to
+# hang LoadCredentialEncrypted= off of the way `fire`/`refresh-registry`
+# do, so they reach the same sealed key through
+# bin/catalyst-job-vault-pass-script's own `sudo -n systemd-creds
+# decrypt` call instead. No `*` anywhere in this line on purpose - the
+# path and the credential name are both fixed, so there is nothing for
+# sudoers' own fragile wildcard matching (doc 14 §14.10 item 3) to get
+# wrong; this is strictly safer than arm/stop's own wildcarded grants,
+# not a weaker version of the same pattern.
+netauto-svc ALL=(root) NOPASSWD: /usr/bin/systemd-creds decrypt --name=vault_pass /etc/catalyst-center-automation-svc/vault_pass.cred

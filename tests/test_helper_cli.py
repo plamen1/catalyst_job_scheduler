@@ -162,18 +162,61 @@ def test_build_context_sets_registry_path_on_context(tmp_path):
     assert ctx.registry_path == registry_path
 
 
-def test_build_context_vault_pass_defaults_to_dedicated_path(tmp_path, monkeypatch):
-    # docs/adr/0012 - this tool's own dedicated vault-pass, NOT
-    # automation-design's shared /etc/automation-vault/vault-pass.
+def test_build_context_vault_pass_defaults_to_the_sudo_gated_script_without_credentials_dir(
+    tmp_path, monkeypatch
+):
+    # docs/adr/0014 - no plaintext vault-pass path exists anymore.
+    # Without $CREDENTIALS_DIRECTORY (i.e. not running under a systemd
+    # unit that declared LoadCredentialEncrypted=), this is netauto-svc's
+    # own direct, non-unit invocation (status/preview/list-templates,
+    # docs/adr/0008) - falls back to the ansible-vault "password
+    # script" that reaches the sealed vault-pass via the one fixed
+    # sudoers grant instead.
     monkeypatch.delenv("CATALYST_JOB_VAULT_PASS", raising=False)
+    monkeypatch.delenv("CREDENTIALS_DIRECTORY", raising=False)
     registry_path = tmp_path / "catalyst_centers.json"
     registry_path.write_text(json.dumps({"dc-east": _VALID_ENTRY}), encoding="utf-8")
     ctx = build_context(
         "list-catalyst-centers", repo_root=tmp_path, registry_path=registry_path
     )
-    assert ctx.vault_pass_path == Path(
-        "/etc/catalyst-center-automation-svc/.vault_pass"
+    assert ctx.vault_pass_path == tmp_path / "bin" / "catalyst-job-vault-pass-script"
+
+
+def test_build_context_vault_pass_prefers_credentials_directory_when_systemd_set_it(
+    tmp_path, monkeypatch
+):
+    # docs/adr/0014 - fire/refresh-registry both run under a systemd
+    # unit declaring LoadCredentialEncrypted=vault_pass:... - systemd
+    # sets $CREDENTIALS_DIRECTORY automatically and has already
+    # decrypted the sealed vault-pass into <dir>/vault_pass by the
+    # time this process starts. Takes priority over the sudo-gated
+    # script default above - there's no need for that indirection when
+    # systemd has already done the unsealing.
+    monkeypatch.delenv("CATALYST_JOB_VAULT_PASS", raising=False)
+    monkeypatch.setenv("CREDENTIALS_DIRECTORY", "/run/credentials/catalyst-job-fire")
+    registry_path = tmp_path / "catalyst_centers.json"
+    registry_path.write_text(json.dumps({"dc-east": _VALID_ENTRY}), encoding="utf-8")
+    ctx = build_context(
+        "list-catalyst-centers", repo_root=tmp_path, registry_path=registry_path
     )
+    assert ctx.vault_pass_path == Path("/run/credentials/catalyst-job-fire/vault_pass")
+
+
+def test_build_context_vault_pass_explicit_env_override_wins_over_credentials_directory(
+    tmp_path, monkeypatch
+):
+    # The explicit test/unusual-deployment override (CATALYST_JOB_VAULT_PASS)
+    # always wins outright, even with $CREDENTIALS_DIRECTORY also set -
+    # same "override beats every default" shape as every other path in
+    # this module.
+    monkeypatch.setenv("CATALYST_JOB_VAULT_PASS", "/tmp/test-vault-pass")
+    monkeypatch.setenv("CREDENTIALS_DIRECTORY", "/run/credentials/catalyst-job-fire")
+    registry_path = tmp_path / "catalyst_centers.json"
+    registry_path.write_text(json.dumps({"dc-east": _VALID_ENTRY}), encoding="utf-8")
+    ctx = build_context(
+        "list-catalyst-centers", repo_root=tmp_path, registry_path=registry_path
+    )
+    assert ctx.vault_pass_path == Path("/tmp/test-vault-pass")
 
 
 # --- sudo_user resolution (docs/adr/0008) -----------------------------------

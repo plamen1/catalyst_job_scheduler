@@ -21,9 +21,15 @@ Environment=CATALYST_JOB_NETBOX_INVENTORY=/opt/automation/catalyst_job_scheduler
 Environment=CATALYST_JOB_NETBOX_AUTH=/opt/automation/catalyst_job_scheduler/authentication/netbox_auth.yml
 Environment=CATALYST_JOB_ANSIBLE_COLLECTIONS=/opt/automation/catalyst_job_scheduler/.ansible/collections
 # CATALYST_JOB_VAULT_PASS deliberately NOT set - helper/cli.py's own
-# default (this tool's own dedicated /etc/catalyst-center-automation-svc/
-# .vault_pass, docs/adr/0012) is already correct for every real
-# deployment; only a test override would ever need this set
-# explicitly. This unit runs as root anyway, so group membership in
-# catalyst-job-vault is moot for it either way.
+# $CREDENTIALS_DIRECTORY-aware default (docs/adr/0014) already resolves
+# correctly once LoadCredentialEncrypted= below is set; only a test
+# override would ever need this set explicitly.
+# LoadCredentialEncrypted= (docs/adr/0014, superseding ADR-0012's
+# plaintext .vault_pass + catalyst-job-vault group, which this unit
+# never actually needed membership in anyway since it already runs as
+# root): systemd/PID1 decrypts the sealed vault-pass before ExecStart=
+# runs, same mechanism as the fire-time unit (scheduling/units.py) -
+# kept identical between the two rather than this unit taking a
+# shortcut just because it's already root.
+LoadCredentialEncrypted=vault_pass:/etc/catalyst-center-automation-svc/vault_pass.cred
 ExecStart=/opt/automation/catalyst_job_scheduler/bin/catalyst-job-helper refresh-registry

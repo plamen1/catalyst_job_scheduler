@@ -10,7 +10,12 @@
   shifts from 'fewer rotation steps' to 'stop one account's password
   unlocking secrets it doesn't need'") - that goal has now shifted, for
   this tool. ADR-0008's own body is left as the original record; only
-  its status line points here.
+  its status line points here. **2026-12-11:** this ADR's own storage
+  mechanism (plaintext file, group-gated) is superseded by
+  [ADR-0014](0014-sealed-vault-pass-systemd-creds-vault-openbao-fork-point.md) -
+  the vault-pass is sealed via `systemd-creds` now, prompted by a real
+  misapplied-permission incident; the one-key-per-tool isolation
+  principle this ADR established is unchanged.
 - **Date:** 2026-12-08.
 - **Owner:** see README.md's own Owner section (TODO once assigned).
 

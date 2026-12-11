@@ -815,6 +815,68 @@ installed on any host yet (M7). Still pre-T1 until M4/M5/M7 land and
 T1's exit criteria (reliable convergence against a lab Catalyst
 Center/switch pair) can actually be attempted.
 
+**2026-12-11, ADR-0014 built — the vault-pass is sealed
+(`systemd-creds`), not plaintext; Vault/OpenBao recorded as a
+deliberate fork point, not built.** Prompted by a real incident, not a
+hypothetical: a `setfacl` meant for `$SHARED/var` instead landed on
+the real system `/var` (almost certainly an unset `$SHARED` in the
+shell it ran in - bash doesn't error on that by default). Surfaced the
+bigger problem directly: ADR-0012's plaintext vault-pass file means
+the identical class of mistake, aimed at it instead, hands out the
+real master password outright. Resolved with
+[ADR-0014](adr/0014-sealed-vault-pass-systemd-creds-vault-openbao-fork-point.md):
+
+- `scripts/provision-accounts.sh` now pipes a freshly generated random
+  password straight into `systemd-creds encrypt`, producing
+  `/etc/catalyst-center-automation-svc/vault_pass.cred` (root:root,
+  0600) - plaintext never touches disk, not even transiently.
+  ADR-0012's own `.vault_pass` file no longer exists.
+- `fire`/`refresh-registry` (both already systemd units) read it via
+  `LoadCredentialEncrypted=` - systemd/PID1 decrypts it before
+  `ExecStart=` runs; neither account needs group membership to read
+  the vault-pass anymore.
+- `netauto-svc`'s own direct, non-unit calls (`status`/`preview`/
+  `list-templates` - no systemd unit to hang a credential on) reach
+  the sealed key through a NEW, single, fixed, wildcard-free sudoers
+  grant (`systemd-creds decrypt --name=vault_pass <fixed path>`,
+  `deploy/sudoers.d/netauto-svc`) and a new executable,
+  `bin/catalyst-job-vault-pass-script`, which `ansible-vault` itself
+  runs automatically (its own documented "vault password script"
+  mechanism - confirmed before relying on it, not assumed).
+- `catalyst-job-vault` (the group) still exists, narrowed to gating
+  the two ENCRYPTED credential files only now, not the vault-pass.
+- Explicitly checked and corrected mid-discussion: root is NOT
+  excluded by this change (confirmed against systemd's own docs);
+  obscuring the ciphertext's name/path doesn't help either (the
+  consuming unit has to name the exact path in plain text to work).
+  The real gain is narrower and real: the mistake that actually
+  happened, aimed at the sealed file instead, now leaks nothing.
+- **Vault/OpenBao explicitly deferred, not built** - researched
+  directly: a true single-node, no-cloud-KMS deployment needs either
+  manual Shamir-unseal after every restart (defeats "unattended") or a
+  *second* instance to auto-unseal the first, and client auth
+  (AppRole) just relocates the same "a static secret unlocks
+  everything" problem. Right-sized for one VM/four tools today;
+  recorded as a fork point in ADR-0014's own Context/Alternatives for
+  when that stops being true, not re-litigated from scratch later.
+- Same pass fixed the README's own `$SHARED` unset-variable footgun
+  that caused the `/var` incident - a hard `: "${SHARED:?...}"` +
+  existence check now guards every mutating command in that section.
+- 3 new/changed tests (`tests/test_helper_cli.py`'s three-step
+  `vault_pass_path` resolution), 1 new assertion
+  (`tests/test_scheduling_units.py`'s `LoadCredentialEncrypted=` line).
+
+**Still open, not resolved here**: whether this VM actually has a
+usable TPM2 (`systemd-creds has-tpm2`, unverified) - without one,
+sealing falls back to a host-key file, still a real improvement over
+plaintext but a different guarantee than TPM2 would give. Whether this
+same sealed-vault-pass pattern should extend to `netbox`/
+`aws_prefix_update`'s own vault-password files - both confirmed to
+have the identical plaintext-`ANSIBLE_VAULT_PASSWORD_FILE` shape in
+their own timer-driven units (`netbox-discovery@`/`netbox-site-revise@`/
+`netbox-site-dispatch@`, `aws-prefix-feedwatch@`/`aws-prefix-heartbeat@`)
+- a real fleet-wide follow-on, scoped to this repo alone for now.
+
 ---
 
 ## T1 — Core & dry-run

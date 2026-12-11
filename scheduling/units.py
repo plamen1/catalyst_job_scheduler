@@ -36,6 +36,23 @@ host. `RuntimeDirectory=` is systemd's own mechanism for this: it
 creates `/run/catalyst-job-scheduler`, owned by `gnoc-service`, before
 `ExecStart=` runs, and removes it after - no manual provisioning step,
 no directory that has to exist in advance.
+
+`LoadCredentialEncrypted=` (docs/adr/0014, 2026-12-11): replaces
+ADR-0012's plaintext `/etc/catalyst-center-automation-svc/.vault_pass`
+(group-gated, `catalyst-job-vault`) with a sealed
+`vault_pass.cred` - systemd/PID1 itself decrypts it (host-key or TPM2,
+whichever this host has) before `ExecStart=` ever runs, and exposes
+the plaintext only inside `$CREDENTIALS_DIRECTORY/vault_pass`, a
+private, memory-backed path scoped to this one unit instance, gone the
+moment it exits. `gnoc-service` needs no group membership at all for
+this anymore - systemd itself owns the decrypted copy to the right
+user, no chmod/chown of our own involved. `helper/cli.py`'s
+`build_context()` prefers `$CREDENTIALS_DIRECTORY/vault_pass` over its
+old static-path default whenever `$CREDENTIALS_DIRECTORY` is set (i.e.
+whenever this is actually running under a unit that declared this
+directive) - see that module's own comment for the fallback this unit
+doesn't need, written for the one caller that genuinely has no unit to
+run under (`netauto-svc`'s direct `status`/`preview`/`list-templates`).
 """
 
 from __future__ import annotations
@@ -101,6 +118,7 @@ NoNewPrivileges=true
 RuntimeDirectory=catalyst-job-scheduler
 Environment=HOME=/run/catalyst-job-scheduler
 Environment=ANSIBLE_LOCAL_TEMP=/run/catalyst-job-scheduler/.ansible-tmp
+LoadCredentialEncrypted=vault_pass:/etc/catalyst-center-automation-svc/vault_pass.cred
 ExecStart={helper_path} fire {job_id}
 """
 

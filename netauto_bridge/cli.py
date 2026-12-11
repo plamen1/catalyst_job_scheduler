@@ -9,12 +9,16 @@ for exactly those two, authorized by its own dedicated sudoers file
 docs/ROADMAP.md's M6 entry), never `SETENV` (same reasoning as
 automation-design doc 14 §14.4's own launcher). Every other verb
 (`list-catalyst-centers`/`list-templates`/`preview`/`status`) needs no
-root at all now that credential decrypt no longer does (`netauto-svc`
-is a member of `catalyst-job-vault`, this tool's own dedicated group,
-docs/adr/0012) - this process invokes the helper directly, with no
-`sudo` anywhere in that call, which also means `$SUDO_USER` is never
-reset away from whatever this process's own environment already
-carries.
+root crossing of its OWN - this process invokes the helper directly,
+with no `sudo` anywhere in that call, which also means `$SUDO_USER` is
+never reset away from whatever this process's own environment already
+carries. `netauto-svc` reads the two ENCRYPTED credential files
+directly as a `catalyst-job-vault` member (docs/adr/0012); the vault-
+PASS that decrypts them is sealed (docs/adr/0014) and reached through
+a single, fixed, wildcard-free `sudo` grant instead
+(`bin/catalyst-job-vault-pass-script`, invoked internally by
+`ansible-vault` itself, not by this module) - `netauto-svc` is not a
+member of any group that can read the vault-pass directly anymore.
 
 Not wired to a real installed path anywhere yet - no sudoers file, no
 real `/opt/automation/catalyst_job_scheduler` checkout. `netauto`'s own

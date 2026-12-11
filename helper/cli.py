@@ -122,18 +122,37 @@ def build_context(verb: str, *, repo_root: Path, registry_path: Path) -> HelperC
     # Still overridable, for tests and for a deployment layout that
     # genuinely differs.
     venv_bin = repo_root / ".venv" / "bin"
-    # docs/adr/0012 - this tool's own dedicated vault-pass, a randomly-
-    # generated key unique to this tool, NOT automation-design's shared
-    # /etc/automation-vault/vault-pass (ADR-0005, never actually
-    # migrated to on the real host anyway, and superseded for this
-    # tool's own purposes regardless - a compromise of this one file
-    # now exposes only this tool's own credential, never any other
-    # project's).
+    # docs/adr/0014 (supersedes ADR-0012's plaintext .vault_pass, same
+    # one-key-per-tool isolation kept): no plaintext master password
+    # sits on disk anywhere anymore. Three ways this resolves, checked
+    # in order:
+    #   1. CATALYST_JOB_VAULT_PASS set explicitly - an override, for
+    #      tests or an unusual deployment; always wins outright.
+    #   2. CREDENTIALS_DIRECTORY set (systemd sets this automatically
+    #      for any unit declaring LoadCredential=/LoadCredentialEncrypted=,
+    #      see scheduling/units.py's fire-time unit and deploy/systemd/
+    #      catalyst-job-registry-refresh.service) - systemd/PID1 has
+    #      already decrypted the sealed vault-pass into
+    #      $CREDENTIALS_DIRECTORY/vault_pass, a private, memory-backed
+    #      path scoped to this one unit instance; read it from there.
+    #   3. Neither is set - this is netauto-svc's own direct,
+    #      non-unit invocation (status/preview/list-templates,
+    #      docs/adr/0008 - no systemd unit to hang a credential on at
+    #      all). Falls back to bin/catalyst-job-vault-pass-script - an
+    #      ansible-vault "vault password script" (executable bit set,
+    #      ansible-core's own documented mechanism): ansible-vault runs
+    #      it and uses its stdout as the password, and that script's
+    #      own job is a single `sudo -n systemd-creds decrypt` call
+    #      against the one fixed, wildcard-free sudoers grant
+    #      deploy/sudoers.d/netauto-svc adds for exactly this.
+    _credentials_dir = os.environ.get("CREDENTIALS_DIRECTORY")
+    _default_vault_pass_path = (
+        str(Path(_credentials_dir) / "vault_pass")
+        if _credentials_dir
+        else str(repo_root / "bin" / "catalyst-job-vault-pass-script")
+    )
     vault_pass_path = Path(
-        os.environ.get(
-            "CATALYST_JOB_VAULT_PASS",
-            "/etc/catalyst-center-automation-svc/.vault_pass",
-        )
+        os.environ.get("CATALYST_JOB_VAULT_PASS", _default_vault_pass_path)
     )
     cc_credentials_path = Path(
         os.environ.get(

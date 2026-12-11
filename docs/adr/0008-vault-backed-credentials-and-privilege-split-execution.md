@@ -17,6 +17,12 @@
   this assumed (automation-design ADR-0005) was never actually
   migrated to on the real host; resolved with a dedicated,
   randomly-generated key unique to this tool, not a shared one.
+  **2026-12-11:** `systemd-creds` (Decision item 2's "fully retired")
+  is back in this tool via
+  [ADR-0014](0014-sealed-vault-pass-systemd-creds-vault-openbao-fork-point.md) -
+  for a genuinely different purpose than this ADR removed (sealing the
+  vault-pass at rest, not decrypting the device credential itself),
+  and without reopening this ADR's own root-mediation decisions.
 - **Date:** 2026-12-08.
 - **Owner:** see README.md's own Owner section (TODO once assigned).
 
