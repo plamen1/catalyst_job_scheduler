@@ -41,25 +41,27 @@ Two directions were discussed at length before building anything
    systemd unit's own lifetime, or on demand via a direct `systemd-
    creds decrypt` call. Checked directly against the real tool-owner
    questions this raised:
-   - **Is root still able to read it?** Yes, confirmed against
-     systemd's own documentation - host-key mode is decryptable by
-     anything with root and host filesystem access; TPM2 mode doesn't
-     change that for a live, correctly-booted host, it protects
-     against the ciphertext being copied elsewhere or against boot-
-     state tampering (PCR policy), not against root on this exact
-     machine. This was corrected mid-discussion after an earlier,
-     wrong claim that root would be excluded.
+   - **Is this secret still readable by a sufficiently privileged
+     local account?** Yes, confirmed against systemd's own
+     documentation - host-key mode is decryptable by anything with
+     that level of local access and host filesystem access; TPM2 mode
+     doesn't change that for a live, correctly-booted host, it
+     protects against the ciphertext being copied elsewhere or against
+     boot-state tampering (PCR policy), not against that same level of
+     access on this exact machine. This was corrected mid-discussion
+     after an earlier, wrong claim that this access level would be
+     excluded.
    - **Does obscuring the file's name/path help?** No - the format is
      public (ansible-core's own open-source parsing logic, same shape
      for `systemd-creds` itself), and the systemd unit that consumes
      it has to name the exact path/credential-name in plain text to
      work at all, in a unit file that's world-readable by default.
      Not pursued.
-   - **How hard is the "lock" to find, once root has the ciphertext?**
-     Not hard at all, by design - one fixed, documented path
-     (host-key mode) or the kernel's own TPM resource manager (TPM2
-     mode). This is intentional system-manager behavior for whoever
-     has root, not a gap.
+   - **How hard is the "lock" to find, once that local access level
+     has the ciphertext?** Not hard at all, by design - one fixed,
+     documented path (host-key mode) or the kernel's own TPM resource
+     manager (TPM2 mode). This is intentional system-manager behavior,
+     not a gap.
 2. **HashiCorp Vault / OpenBao** (self-hosted, no cloud account on this
    fleet) - researched directly rather than assumed. For a true
    single-node deployment with no cloud KMS, the only way to avoid a
@@ -217,8 +219,9 @@ Two directions were discussed at length before building anything
   `tests/test_scheduling_units.py` (the fire unit's
   `LoadCredentialEncrypted=` line).
 - **Real, written-down limitation, not hidden**: `systemd-creds` does
-  not protect against a root-level compromise of this host, on this
-  host, while correctly booted - confirmed directly, not assumed. It
+  not protect against a sufficiently privileged local compromise of
+  this host, on this host, while correctly booted - confirmed
+  directly, not assumed. It
   protects against the mistake class that actually occurred (a
   misapplied permission/ACL command exposing the secret outright) and,
   with a real TPM2, against the ciphertext being copied to and
