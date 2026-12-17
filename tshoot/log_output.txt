@@ -804,3 +804,52 @@ Dec  9 09:56:35 asbcolnai01 sudo[1452673]: nedplame : TTY=pts/0 ; PWD=/opt/autom
 Dec  9 09:56:35 asbcolnai01 sudo[1452676]: nedplame : TTY=pts/0 ; PWD=/opt/automation/catalyst_job_scheduler ; USER=root ; COMMAND=/bin/setfacl -R -d -m g:netauto-operators:rX /var
 Dec  9 09:56:35 asbcolnai01 sudo[1452679]: nedplame : TTY=pts/0 ; PWD=/opt/automation/catalyst_job_scheduler ; USER=root ; COMMAND=/bin/setfacl -R -m u:netauto-svc:rX /var
 Dec  9 09:56:36 asbcolnai01 sudo[1452682]: nedplame : TTY=pts/0 ; PWD=/opt/automation/catalyst_job_scheduler ; USER=root ; COMMAND=/bin/setfacl -R -d -m u:netauto-svc:rX /var
+==> Cloning v0.1.2 into /opt/automation/releases/catalyst_job_scheduler/v0.1.2/catalyst_job_scheduler
+Cloning into '/opt/automation/releases/catalyst_job_scheduler/v0.1.2/catalyst_job_scheduler'...
+remote: Enumerating objects: 102, done.
+remote: Counting objects: 100% (102/102), done.
+remote: Compressing objects: 100% (97/97), done.
+remote: Total 102 (delta 1), reused 42 (delta 0), pack-reused 0 (from 0)
+Receiving objects: 100% (102/102), 224.97 KiB | 15.00 MiB/s, done.
+Resolving deltas: 100% (1/1), done.
+warning: refs/tags/v0.1.2 442056c80962dd78034bd466d52e5c1b9a42b9f6 is not a commit!
+Note: switching to '824b51bfa5081b9c01683dc5c5a63ea935b05dc2'.
+
+You are in 'detached HEAD' state. You can look around, make experimental
+changes and commit them, and you can discard any commits you make in this
+state without impacting any branches by switching back to a branch.
+
+If you want to create a new branch to retain commits you create, you may
+do so (now or later) by using -c with the switch command. Example:
+
+  git switch -c <new-branch-name>
+
+Or undo this operation with:
+
+  git switch -
+
+Turn off this advice by setting config variable advice.detachedHead to false
+
+==> Verifying the checkout is exactly tag v0.1.2 (not a same-named branch)
+==> Sanity-checking YAML in the new checkout
+==> Ensuring shared/ runtime-state directories exist (/opt/automation/shared/catalyst_job_scheduler)
+==> Linking /opt/automation/releases/catalyst_job_scheduler/v0.1.2/catalyst_job_scheduler's runtime-state paths into shared/
+==> Setting ownership on the code tree (root:netauto-admins, read-only for everyone else)
+==> Narrowing credential-bearing paths (root:catalyst-job-vault, no 'other' access)
+==> Creating this release's own .venv and installing the package into it
+==> Installing requirements.yml's Galaxy collections (refresh-registry only)
+Starting galaxy collection install process
+[WARNING]: The specified collections path '/opt/automation/releases/catalyst_job_scheduler/v0.1.2/catalyst_job_scheduler/.ansible/collections' is not part of the configured Ansible collections paths
+'/root/.ansible/collections:/usr/share/ansible/collections'. The installed collection will not be picked up in an Ansible run, unless within a playbook-adjacent collections directory.
+Process install dependency map
+Starting collection install process
+Downloading https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/artifacts/netbox-netbox-3.24.0.tar.gz to /root/.ansible/tmp/ansible-local-2493132mj_m2qzh/tmpn0huafjy/netbox-netbox-3.24.0-c6_2y7fk
+Installing 'netbox.netbox:3.24.0' to '/opt/automation/releases/catalyst_job_scheduler/v0.1.2/catalyst_job_scheduler/.ansible/collections/ansible_collections/netbox/netbox'
+netbox.netbox:3.24.0 was installed successfully
+==> Setting ownership on shared/ runtime state (/opt/automation/shared/catalyst_job_scheduler)
+==> /opt/automation/catalyst_job_scheduler is a real directory, not yet a symlink - this is the ongoing dev/testing checkout, not disposable. Moving it to the stable /opt/automation/catalyst_job_scheduler-workdir path; ordinary git work continues there unaffected.
+==> Switching live symlink: /opt/automation/catalyst_job_scheduler -> /opt/automation/releases/catalyst_job_scheduler/v0.1.2/catalyst_job_scheduler
+==> Live: v0.1.2
+==> Pruning old releases (keeping the last 5, plus whichever is live)
+==> Done. /opt/automation/catalyst_job_scheduler now points at v0.1.2.
+[nedplame@asbcolnai01 automation]$ 
