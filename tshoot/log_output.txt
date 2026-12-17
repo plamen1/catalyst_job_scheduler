@@ -853,3 +853,39 @@ netbox.netbox:3.24.0 was installed successfully
 ==> Pruning old releases (keeping the last 5, plus whichever is live)
 ==> Done. /opt/automation/catalyst_job_scheduler now points at v0.1.2.
 [nedplame@asbcolnai01 automation]$ 
+netauto-svc still can't - check /etc/sudoers.d/catalyst-job-netauto-svc was installed
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ # netauto-svc's own real decrypt path (docs/adr/0014) - the exact
+# command the sudoers grant above authorizes, same one
+# bin/catalyst-job-vault-pass-script wraps for ansible-vault's own
+# benefit once this tool is actually deployed (step 4) - tested
+# directly here since nothing's deployed to $LIVE yet at this point in
+# the flow. sudo -n, so a missing/misconfigured grant fails loud
+# instead of hanging.
+sudo -u netauto-svc sudo -n /usr/bin/systemd-creds decrypt --name=vault_pass /etc/catalyst-center-automation-svc/vault_pass.cred >/dev/null \
+  && echo "confirmed: netauto-svc can decrypt the vault-pass via the sudo-gated grant" \
+  || echo "netauto-svc still can't - check /etc/sudoers.d/catalyst-job-netauto-svc was installed"
+
+# gnoc-service never uses the script at all in real life - it gets the
+# password from systemd's own LoadCredentialEncrypted= inside the
+# fire-time unit (scheduling/units.py), which only exists while that
+# unit is actually running. Confirm the SEALED file itself instead:
+# gnoc-service should NOT be able to read or decrypt it directly.
+sudo -u gnoc-service cat /etc/catalyst-center-automation-svc/vault_pass.cred >/dev/null 2>&1 \
+  && echo "gnoc-service can read the sealed file directly - unexpected, check chown/chmod (should be root:root)" \
+  || echo "confirmed: gnoc-service cannot read the sealed file directly (expected - it only ever sees the decrypted value inside its own unit's \$CREDENTIALS_DIRECTORY)"
+
+OPERATOR=nedplame2   # <- replace with a real netauto-operators member on this host
+sudo -u "$OPERATOR" cat /etc/catalyst-center-automation-svc/vault_pass.cred >/dev/null 2>&1 \
+  && echo "netauto-operators can read the sealed ciphertext - not itself a secret leak (useless without systemd's own key), but still check chown/chmod" \
+  || echo "confirmed: netauto-operators has no access to the sealed file (expected)"
+sudo -u "$OPERATOR" sudo -n /usr/bin/systemd-creds decrypt --name=vault_pass /etc/catalyst-center-automation-svc/vault_pass.cred >/dev/null 2>&1 \
+  && echo "netauto-operators can run the decrypt command via sudo - that's a real gap, check /etc/sudoers.d/catalyst-job-netauto-svc only grants netauto-svc" \
+  || echo "confirmed: netauto-operators cannot invoke the decrypt command (expected)"
+ls -ld /etc/catalyst-center-automation-svc   # confirm no "other" bits remain (0700)
+sudo: a password is required
+netauto-svc still can't - check /etc/sudoers.d/catalyst-job-netauto-svc was installed
+confirmed: gnoc-service cannot read the sealed file directly (expected - it only ever sees the decrypted value inside its own unit's $CREDENTIALS_DIRECTORY)
+confirmed: netauto-operators has no access to the sealed file (expected)
+confirmed: netauto-operators cannot invoke the decrypt command (expected)
+drwxr-x--- 2 root catalyst-job-vault 25 Dec  9 09:37 /etc/catalyst-center-automation-svc
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ 
