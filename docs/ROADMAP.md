@@ -514,7 +514,11 @@ merged with tests and this file updated:
       `/etc/ssl/catalyst_job/enterprise-ca.pem` (public cert material,
       world-readable, not vaulted) and flip `config/tls_policy.json`'s
       `verify` to `true`, deliberately placed LAST (after the tool is
-      confirmed working with `verify: false`), tagged `v0.1.2`. Also
+      confirmed working with `verify: false`), tagged `v0.1.2`
+      (**superseded twice since** — `v0.1.1` then `v0.1.2` were each
+      cut for unrelated fixes in between before this step ever ran;
+      the TLS-flip step's own tag number is `README.md`'s own current
+      version, not this one, check it there rather than here). Also
       fixed a stale line claiming `tls_policy.json` was "not yet
       consumed by anything, since M4 doesn't exist yet" - M4
       (ADR-0010) has existed since the day before. Both patterns fed
