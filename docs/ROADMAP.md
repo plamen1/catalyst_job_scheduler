@@ -933,6 +933,39 @@ running this deploy themselves:**
   key and re-encrypt both files against the new one) is more work for
   no benefit here.
 
+**2026-12-17, same-day follow-up — the Python-version risk above is
+now actually fixed, not just flagged.** Asked directly why this tool
+builds its own dedicated `.venv` at all when `aws_prefix_update`
+doesn't: that tool is a pure Ansible role whose filter plugins run
+*inside* `netauto`'s own already-running process, using its shared
+venv — nothing of its own to isolate. This tool is deliberately NOT an
+Ansible role (ADR-0003/0006) and runs as `netauto`'s own separate
+subprocess exec, so it genuinely needs its own interpreter + direct
+dependencies (doc 11 §11.2 step 7's "one venv per project" rule) —
+reusing `netauto`'s shared venv wouldn't have fixed anything anyway,
+since that venv sits on the same VM, same Python 3.9.
+
+Checked the real cause instead: `pyproject.toml`'s `requires-python =
+">=3.10"` had no actual requirement behind it. `requirements.txt`'s
+own unpinned `ansible-core>=2.15,<3` ceiling resolves to the latest
+2.21.x on Python >=3.10 but backs off to a real, current `2.15.13` on
+3.9 (confirmed with `pip download --python-version 3.9`, not assumed)
+— same "let pip resolve whatever's compatible" pattern
+`aws_prefix_update`'s own `requirements-dev.txt` already uses for
+`ansible-lint` against this exact VM. `pydantic`/`PyYAML`/`requests`/
+`pynetbox` all resolve fine on 3.9 too. No `match`/`case` or bare
+`X | Y` type hint (the two real 3.10-only language features) exists
+anywhere in `helper`/`jobstore`/`scheduling`/`schema`/`netauto_bridge`.
+
+Lowered `requires-python` to `>=3.9`, matching the VM's actual
+interpreter and every other tool in this fleet. Full gate re-run
+clean: 253 tests passing, `black`/`mypy`/`bandit` clean (same 2
+test-fixture-only `bandit` B108 hits as before, not new). **Still
+genuinely unconfirmed against the real VM** — this removes the one
+blocker a real `deploy.sh` attempt is known to have hit, not a
+confirmation that the next attempt will get further; the vault-pass
+key-continuity risk above is still the other open one.
+
 ---
 
 ## T1 — Core & dry-run

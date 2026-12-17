@@ -2,7 +2,20 @@
 name = "catalyst_job_scheduler"
 version = "0.1.0"
 description = "Recurring Catalyst Center CLI-template deployment jobs, dispatched via netauto (automation-design doc 01)"
-requires-python = ">=3.10"
+requires-python = ">=3.9"
+# Lowered from >=3.10 2026-12-17, after the v0.1.0 real-deploy attempt
+# died creating this release's own .venv - the automation VM's real
+# python3 is 3.9 (automation-design doc 11 §11.4's own documented
+# finding; same VM aws_prefix_update/obj_fw_block already run on).
+# Checked before lowering, not just relaxed blindly: no match/case or
+# bare `X | Y` type hint (the two real 3.10-only language features)
+# exists anywhere in helper/jobstore/scheduling/schema/netauto_bridge;
+# every pinned dependency (pydantic, PyYAML, requests, pynetbox, and
+# requirements.txt's own unpinned `ansible-core>=2.15,<3` ceiling)
+# resolves to a real, current release on Python 3.9 too - confirmed
+# with `pip download --python-version 3.9`, not assumed. >=3.10 had no
+# actual requirement behind it.
+#
 # Deliberately NOT the only place this is declared - requirements.txt
 # is what the real deployment venv (scripts/setup-python-env.sh,
 # scripts/deploy.sh) actually installs from. Kept identical to that
