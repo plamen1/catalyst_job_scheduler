@@ -12,7 +12,7 @@ real-run finding will live in `docs/findings/<component>.md` once
 there's a real executor to find bugs in. This file points at those
 rather than narrating them.
 
-## Current maturity: pre-T1 — M1/M2/M3/M4/M6/M7 of 7 built (M4 confirmed against a live deploy 2026-12-09; nothing from M7 has actually completed on a real host yet - see its own entry), M5 not yet started (2026-10-28, scope revised 2026-12-02, build started 2026-12-03)
+## Current maturity: pre-T1 — M1/M2/M3/M4/M6/M7 of 7 built (M4 confirmed against a live deploy 2026-12-09; nothing from M7 has actually completed on a real host yet - see its own entry), M5 not yet started (2026-10-28, scope revised 2026-12-02, build started 2026-12-03). `v0.1.1` tagged 2026-12-17 - see that entry below for two pre-deploy risks not yet resolved.
 
 This tool was scoped entirely through a design conversation before any
 Ansible role or Catalyst Center API integration was written (doc 11
@@ -876,6 +876,62 @@ have the identical plaintext-`ANSIBLE_VAULT_PASSWORD_FILE` shape in
 their own timer-driven units (`netbox-discovery@`/`netbox-site-revise@`/
 `netbox-site-dispatch@`, `aws-prefix-feedwatch@`/`aws-prefix-heartbeat@`)
 - a real fleet-wide follow-on, scoped to this repo alone for now.
+
+**2026-12-17 — `v0.1.1` cut and pushed.** Covers everything since
+`v0.1.0`: ADR-0012 (this tool's own dedicated, randomly-generated
+vault-pass), ADR-0013 (`deploy()` confirmed for real against a live
+Catalyst Center deploy), and ADR-0014 (vault-pass sealed via
+`systemd-creds`; Vault/OpenBao researched and deferred as a documented
+fork point). 253 tests passing, `black`/`mypy`/`bandit` clean
+(2 medium-severity `bandit` B108 hits are test-fixture strings in
+`tests/test_helper_cli.py`, not real runtime tmp-dir usage).
+
+**Two real pre-deploy risks, flagged here rather than fixed silently,
+since they touch live state on the real VM and the tool owner is
+running this deploy themselves:**
+
+- **The Python-version blocker from the `v0.1.0` deploy attempt is
+  still unconfirmed as resolved.** That attempt died creating this
+  release's own `.venv` (`pyproject.toml`'s `requires-python >=3.10`,
+  bare `python3` on that host didn't satisfy it) — check
+  `python3 --version` (and any versioned alternative,
+  `python3.10`/`python3.11`) on the VM *before* running
+  `scripts/deploy.sh v0.1.1`. If bare `python3` still doesn't satisfy
+  `>=3.10`, `scripts/deploy.sh`'s `python3 -m venv` call needs pointing
+  at the right interpreter first — this release doesn't fix that.
+- **ADR-0014 changed where/how the vault-pass is generated, and the
+  real credential files already committed to this repo
+  (`config/catalyst_center_credentials.yml`,
+  `authentication/netbox_auth.yml`) were encrypted against the OLD
+  value.** Under `v0.1.0`, `provision-accounts.sh` wrote a *plaintext*
+  key to `/etc/catalyst-center-automation-svc/.vault_pass`, and the
+  two real credential files were encrypted against that exact value on
+  the real VM, then committed. Under `v0.1.1`, `provision-accounts.sh`
+  looks for a *sealed* credential at a different path
+  (`$VAULT_DIR/vault_pass.cred`) and — because that path has never
+  existed before — will generate a **brand-new random key** there if
+  run as-is, which would make both already-committed files
+  permanently undecryptable (not a corruption, just a mismatched key).
+  `provision-accounts.sh` itself is idempotent and leaves an existing
+  `vault_pass.cred` alone (see its own comments), so the fix is to
+  pre-seal the *existing* plaintext value into the new path, as root,
+  **before** running `provision-accounts.sh`/`deploy.sh` under this
+  tag:
+  ```bash
+  systemd-creds encrypt --name=vault_pass \
+    /etc/catalyst-center-automation-svc/.vault_pass \
+    /etc/catalyst-center-automation-svc/vault_pass.cred
+  # confirm it decrypts back to the same value before removing the
+  # plaintext file:
+  systemd-creds decrypt /etc/catalyst-center-automation-svc/vault_pass.cred -
+  # only then:
+  shred -u /etc/catalyst-center-automation-svc/.vault_pass
+  ```
+  This preserves both already-encrypted files without touching them,
+  and matches ADR-0014's own intent (sealed, not plaintext, at rest) —
+  the alternative (let it generate fresh, then re-decrypt with the old
+  key and re-encrypt both files against the new one) is more work for
+  no benefit here.
 
 ---
 
