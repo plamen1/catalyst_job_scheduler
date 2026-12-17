@@ -651,8 +651,8 @@ $EDITOR config/tls_policy.json   # "verify": false -> true
 git add config/tls_policy.json
 git commit -m "Enable TLS verification against the installed enterprise CA bundle"
 git push origin main
-git tag v0.1.2 && git push origin v0.1.2   # v0.1.1 already cut 2026-12-17 for ADR-0012/0013/0014 - check git tag -l first
-sudo CATALYST_JOB_SCHEDULER_REPO_URL=<url> ./scripts/deploy.sh v0.1.2
+git tag v0.1.3 && git push origin v0.1.3   # v0.1.1/v0.1.2 already cut 2026-12-17 (ADR-0012/0013/0014; requires-python >=3.9) - check git tag -l first
+sudo CATALYST_JOB_SCHEDULER_REPO_URL=<url> ./scripts/deploy.sh v0.1.3
 ```
 
 `deploy/sudoers.d/gnoc-service` no longer exists (`docs/adr/0008`) —
