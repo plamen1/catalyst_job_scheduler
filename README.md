@@ -80,7 +80,10 @@ only for this one verb, installed into this tool's own `.ansible/`
 tree, never netauto's shared one. Every other verb still has zero
 Ansible dependency.
 
-- **Python 3.10+**, this repo's own `pydantic` dependency
+- **Python 3.9+** (lowered from 3.10+ 2026-12-17, to match the
+  automation VM's real `python3` — `requires-python` never actually
+  needed 3.10, see `docs/ROADMAP.md`'s M7 entry), this repo's own
+  `pydantic` dependency
   (`requirements.txt` for the live deployment venv;
   `requirements-dev.txt` for dev/lint/test tooling, which installs the
   same pin plus `pytest`/`black`/`mypy`/`bandit`/etc. — run
@@ -648,8 +651,8 @@ $EDITOR config/tls_policy.json   # "verify": false -> true
 git add config/tls_policy.json
 git commit -m "Enable TLS verification against the installed enterprise CA bundle"
 git push origin main
-git tag v0.1.1 && git push origin v0.1.1   # next version after this repo's first real tag - check git tag -l first
-sudo CATALYST_JOB_SCHEDULER_REPO_URL=<url> ./scripts/deploy.sh v0.1.1
+git tag v0.1.3 && git push origin v0.1.3   # v0.1.1/v0.1.2 already cut 2026-12-17 (ADR-0012/0013/0014; requires-python >=3.9) - check git tag -l first
+sudo CATALYST_JOB_SCHEDULER_REPO_URL=<url> ./scripts/deploy.sh v0.1.3
 ```
 
 `deploy/sudoers.d/gnoc-service` no longer exists (`docs/adr/0008`) —
@@ -674,15 +677,19 @@ before expecting `netauto catalyst_job ...` to work end to end.
 **The Catalyst Center side is confirmed for real** (`docs/adr/0013`,
 2026-12-09) — a full `deploy()` call, end to end against a real test
 switch, including the completion poll. **This tool's own real-host
-deployment is NOT yet confirmed**, separately — the most recent
+deployment is NOT yet confirmed**, separately — the `v0.1.0`
 `scripts/deploy.sh` attempt on the automation VM failed creating its
 own `.venv` (`pyproject.toml`'s `requires-python = ">=3.10"` not
-satisfied by whatever `python3` resolved to there, see
-`docs/ROADMAP.md`'s M7 entry) before it ever reached the live symlink
-swap. `ansible-vault` availability, whether `sudo` from inside a
-systemd unit needs `requiretty` disabled, and the sudoers grant itself
-remain unverified until that's resolved and a deploy actually
-completes.
+satisfied by whatever `python3` resolved to there — the automation
+VM's real Python, doc 11 §11.4's own documented finding, is 3.9). That
+floor was never actually required by anything in this codebase or its
+dependencies (checked, not assumed — see `pyproject.toml`'s own
+comment) and was lowered to `>=3.9` on 2026-12-17, so this specific
+failure shouldn't recur under `v0.1.1`+ — still genuinely unconfirmed
+against the real VM until a deploy actually completes there.
+`ansible-vault` availability, whether `sudo` from inside a systemd
+unit needs `requiretty` disabled, and the sudoers grant itself remain
+unverified until that's resolved and a deploy actually completes.
 
 ## Inputs
 

@@ -12,7 +12,7 @@ real-run finding will live in `docs/findings/<component>.md` once
 there's a real executor to find bugs in. This file points at those
 rather than narrating them.
 
-## Current maturity: pre-T1 — M1/M2/M3/M4/M6/M7 of 7 built (M4 confirmed against a live deploy 2026-12-09; nothing from M7 has actually completed on a real host yet - see its own entry), M5 not yet started (2026-10-28, scope revised 2026-12-02, build started 2026-12-03)
+## Current maturity: pre-T1 — M1/M2/M3/M4/M6/M7 of 7 built (M4 confirmed against a live deploy 2026-12-09; nothing from M7 has actually completed on a real host yet - see its own entry), M5 not yet started (2026-10-28, scope revised 2026-12-02, build started 2026-12-03). `v0.1.2` tagged 2026-12-17 (supersedes `v0.1.1` for deploy purposes - the requires-python fix) - see that entry below for the one pre-deploy risk still open.
 
 This tool was scoped entirely through a design conversation before any
 Ansible role or Catalyst Center API integration was written (doc 11
@@ -514,7 +514,11 @@ merged with tests and this file updated:
       `/etc/ssl/catalyst_job/enterprise-ca.pem` (public cert material,
       world-readable, not vaulted) and flip `config/tls_policy.json`'s
       `verify` to `true`, deliberately placed LAST (after the tool is
-      confirmed working with `verify: false`), tagged `v0.1.2`. Also
+      confirmed working with `verify: false`), tagged `v0.1.2`
+      (**superseded twice since** — `v0.1.1` then `v0.1.2` were each
+      cut for unrelated fixes in between before this step ever ran;
+      the TLS-flip step's own tag number is `README.md`'s own current
+      version, not this one, check it there rather than here). Also
       fixed a stale line claiming `tls_policy.json` was "not yet
       consumed by anything, since M4 doesn't exist yet" - M4
       (ADR-0010) has existed since the day before. Both patterns fed
@@ -876,6 +880,105 @@ have the identical plaintext-`ANSIBLE_VAULT_PASSWORD_FILE` shape in
 their own timer-driven units (`netbox-discovery@`/`netbox-site-revise@`/
 `netbox-site-dispatch@`, `aws-prefix-feedwatch@`/`aws-prefix-heartbeat@`)
 - a real fleet-wide follow-on, scoped to this repo alone for now.
+
+**2026-12-17 — `v0.1.1` cut and pushed.** Covers everything since
+`v0.1.0`: ADR-0012 (this tool's own dedicated, randomly-generated
+vault-pass), ADR-0013 (`deploy()` confirmed for real against a live
+Catalyst Center deploy), and ADR-0014 (vault-pass sealed via
+`systemd-creds`; Vault/OpenBao researched and deferred as a documented
+fork point). 253 tests passing, `black`/`mypy`/`bandit` clean
+(2 medium-severity `bandit` B108 hits are test-fixture strings in
+`tests/test_helper_cli.py`, not real runtime tmp-dir usage).
+
+**Two real pre-deploy risks, flagged here rather than fixed silently,
+since they touch live state on the real VM and the tool owner is
+running this deploy themselves:**
+
+- **The Python-version blocker from the `v0.1.0` deploy attempt is
+  still unconfirmed as resolved.** That attempt died creating this
+  release's own `.venv` (`pyproject.toml`'s `requires-python >=3.10`,
+  bare `python3` on that host didn't satisfy it) — check
+  `python3 --version` (and any versioned alternative,
+  `python3.10`/`python3.11`) on the VM *before* running
+  `scripts/deploy.sh v0.1.1`. If bare `python3` still doesn't satisfy
+  `>=3.10`, `scripts/deploy.sh`'s `python3 -m venv` call needs pointing
+  at the right interpreter first — this release doesn't fix that.
+- **ADR-0014 changed where/how the vault-pass is generated, and the
+  real credential files already committed to this repo
+  (`config/catalyst_center_credentials.yml`,
+  `authentication/netbox_auth.yml`) were encrypted against the OLD
+  value.** Under `v0.1.0`, `provision-accounts.sh` wrote a *plaintext*
+  key to `/etc/catalyst-center-automation-svc/.vault_pass`, and the
+  two real credential files were encrypted against that exact value on
+  the real VM, then committed. Under `v0.1.1`, `provision-accounts.sh`
+  looks for a *sealed* credential at a different path
+  (`$VAULT_DIR/vault_pass.cred`) and — because that path has never
+  existed before — will generate a **brand-new random key** there if
+  run as-is, which would make both already-committed files
+  permanently undecryptable (not a corruption, just a mismatched key).
+  `provision-accounts.sh` itself is idempotent and leaves an existing
+  `vault_pass.cred` alone (see its own comments), so the fix is to
+  pre-seal the *existing* plaintext value into the new path, as root,
+  **before** running `provision-accounts.sh`/`deploy.sh` under this
+  tag:
+  ```bash
+  systemd-creds encrypt --name=vault_pass \
+    /etc/catalyst-center-automation-svc/.vault_pass \
+    /etc/catalyst-center-automation-svc/vault_pass.cred
+  # confirm it decrypts back to the same value before removing the
+  # plaintext file:
+  systemd-creds decrypt /etc/catalyst-center-automation-svc/vault_pass.cred -
+  # only then:
+  shred -u /etc/catalyst-center-automation-svc/.vault_pass
+  ```
+  This preserves both already-encrypted files without touching them,
+  and matches ADR-0014's own intent (sealed, not plaintext, at rest) —
+  the alternative (let it generate fresh, then re-decrypt with the old
+  key and re-encrypt both files against the new one) is more work for
+  no benefit here.
+
+**2026-12-17, same-day follow-up — the Python-version risk above is
+now actually fixed, not just flagged.** Asked directly why this tool
+builds its own dedicated `.venv` at all when `aws_prefix_update`
+doesn't: that tool is a pure Ansible role whose filter plugins run
+*inside* `netauto`'s own already-running process, using its shared
+venv — nothing of its own to isolate. This tool is deliberately NOT an
+Ansible role (ADR-0003/0006) and runs as `netauto`'s own separate
+subprocess exec, so it genuinely needs its own interpreter + direct
+dependencies (doc 11 §11.2 step 7's "one venv per project" rule) —
+reusing `netauto`'s shared venv wouldn't have fixed anything anyway,
+since that venv sits on the same VM, same Python 3.9.
+
+Checked the real cause instead: `pyproject.toml`'s `requires-python =
+">=3.10"` had no actual requirement behind it. `requirements.txt`'s
+own unpinned `ansible-core>=2.15,<3` ceiling resolves to the latest
+2.21.x on Python >=3.10 but backs off to a real, current `2.15.13` on
+3.9 (confirmed with `pip download --python-version 3.9`, not assumed)
+— same "let pip resolve whatever's compatible" pattern
+`aws_prefix_update`'s own `requirements-dev.txt` already uses for
+`ansible-lint` against this exact VM. `pydantic`/`PyYAML`/`requests`/
+`pynetbox` all resolve fine on 3.9 too. No `match`/`case` or bare
+`X | Y` type hint (the two real 3.10-only language features) exists
+anywhere in `helper`/`jobstore`/`scheduling`/`schema`/`netauto_bridge`.
+
+Lowered `requires-python` to `>=3.9`, matching the VM's actual
+interpreter and every other tool in this fleet. Full gate re-run
+clean: 253 tests passing, `black`/`mypy`/`bandit` clean (same 2
+test-fixture-only `bandit` B108 hits as before, not new). **Still
+genuinely unconfirmed against the real VM** — this removes the one
+blocker a real `deploy.sh` attempt is known to have hit, not a
+confirmation that the next attempt will get further; the vault-pass
+key-continuity risk above is still the other open one.
+
+**2026-12-17 — `v0.1.2` cut and pushed**, same day as the fix above,
+after it landed *after* `v0.1.1` was already tagged — `v0.1.1` does
+**not** include the `requires-python` fix, only `v0.1.2`+ does.
+Deploy `v0.1.2`, not `v0.1.1`. README's own reserved TLS-flip tag
+bumped `v0.1.2` → `v0.1.3` to avoid the identical collision a second
+time. The vault-pass key-continuity risk from `v0.1.1`'s own entry
+above is unchanged and still applies to this tag too — seal the
+existing plaintext value into the new path before running
+`provision-accounts.sh`/`deploy.sh v0.1.2`, same command as before.
 
 ---
 
