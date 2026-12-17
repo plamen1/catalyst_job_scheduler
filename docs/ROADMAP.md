@@ -12,7 +12,7 @@ real-run finding will live in `docs/findings/<component>.md` once
 there's a real executor to find bugs in. This file points at those
 rather than narrating them.
 
-## Current maturity: pre-T1 — M1/M2/M3/M4/M6/M7 of 7 built (M4 confirmed against a live deploy 2026-12-09; nothing from M7 has actually completed on a real host yet - see its own entry), M5 not yet started (2026-10-28, scope revised 2026-12-02, build started 2026-12-03). `v0.1.1` tagged 2026-12-17 - see that entry below for two pre-deploy risks not yet resolved.
+## Current maturity: pre-T1 — M1/M2/M3/M4/M6/M7 of 7 built (M4 confirmed against a live deploy 2026-12-09; nothing from M7 has actually completed on a real host yet - see its own entry), M5 not yet started (2026-10-28, scope revised 2026-12-02, build started 2026-12-03). `v0.1.2` tagged 2026-12-17 (supersedes `v0.1.1` for deploy purposes - the requires-python fix) - see that entry below for the one pre-deploy risk still open.
 
 This tool was scoped entirely through a design conversation before any
 Ansible role or Catalyst Center API integration was written (doc 11
@@ -969,6 +969,16 @@ genuinely unconfirmed against the real VM** — this removes the one
 blocker a real `deploy.sh` attempt is known to have hit, not a
 confirmation that the next attempt will get further; the vault-pass
 key-continuity risk above is still the other open one.
+
+**2026-12-17 — `v0.1.2` cut and pushed**, same day as the fix above,
+after it landed *after* `v0.1.1` was already tagged — `v0.1.1` does
+**not** include the `requires-python` fix, only `v0.1.2`+ does.
+Deploy `v0.1.2`, not `v0.1.1`. README's own reserved TLS-flip tag
+bumped `v0.1.2` → `v0.1.3` to avoid the identical collision a second
+time. The vault-pass key-continuity risk from `v0.1.1`'s own entry
+above is unchanged and still applies to this tag too — seal the
+existing plaintext value into the new path before running
+`provision-accounts.sh`/`deploy.sh v0.1.2`, same command as before.
 
 ---
 
