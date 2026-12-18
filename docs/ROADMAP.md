@@ -12,7 +12,7 @@ real-run finding will live in `docs/findings/<component>.md` once
 there's a real executor to find bugs in. This file points at those
 rather than narrating them.
 
-## Current maturity: pre-T1 — M1/M2/M3/M4/M6/M7 of 7 built (M4 confirmed against a live deploy 2026-12-09; nothing from M7 has actually completed on a real host yet - see its own entry), M5 not yet started (2026-10-28, scope revised 2026-12-02, build started 2026-12-03). `v0.1.2` tagged 2026-12-17 (supersedes `v0.1.1` for deploy purposes - the requires-python fix) - see that entry below for the one pre-deploy risk still open.
+## Current maturity: pre-T1 — M1/M2/M3/M4/M6/M7 of 7 built (M4 confirmed against a live deploy 2026-12-09; M7's `v0.1.2` completed on the real host 2026-12-17/18 - first completed deploy this tool has had, but one real gap found: `netauto-svc`'s sudo-gated vault-pass decrypt grant isn't installed/working on that host yet, see that entry below for the exact commands to fix and re-verify), M5 not yet started (2026-10-28, scope revised 2026-12-02, build started 2026-12-03).
 
 This tool was scoped entirely through a design conversation before any
 Ansible role or Catalyst Center API integration was written (doc 11
@@ -979,6 +979,72 @@ time. The vault-pass key-continuity risk from `v0.1.1`'s own entry
 above is unchanged and still applies to this tag too — seal the
 existing plaintext value into the new path before running
 `provision-accounts.sh`/`deploy.sh v0.1.2`, same command as before.
+
+**2026-12-17/18 — `v0.1.2` actually deployed on the real VM, first
+completed deploy this tool has ever had.** Relayed via
+`tshoot/log_output.txt` (commits `fcdab41`, `9af7002`, `4c75d13`). The
+`.venv` creation step that killed `v0.1.0` completed cleanly this
+time — confirms the `requires-python >=3.9` fix (two entries above)
+works on the real host, not just in theory. `scripts/deploy.sh` ran
+to completion: code tree ownership/narrowing, `.ansible/collections`
+install (`netbox.netbox:3.24.0` — the install-time "collections path
+not configured" warning is cosmetic, `helper/netbox_registry.py`
+lines 53/70-71 set `ANSIBLE_COLLECTIONS_PATH` explicitly at
+`refresh-registry` runtime rather than relying on `ansible-galaxy`'s
+default config), live symlink switch, old-release pruning. The
+`refs/tags/v0.1.2 ... is not a commit!` warning reappeared, same as
+`v0.1.0`'s own attempt — confirmed benign again, `deploy.sh`'s own
+tag-verification step passed immediately after both times.
+
+The vault-pass continuity risk flagged in both tag entries above was
+then actually functionally probed on the host (same log), not just
+assumed closed:
+
+- `gnoc-service` cannot read the sealed `vault_pass.cred` directly —
+  confirmed, expected (ADR-0014 — it only ever sees the decrypted
+  value inside its own fire-time unit's `$CREDENTIALS_DIRECTORY`).
+- `netauto-operators` can't read the sealed file or invoke the decrypt
+  command via sudo — confirmed, expected. This also **closes the
+  separate, earlier-flagged gap** in this same log
+  (`tshoot/log_output.txt`, "netauto-operators can still READ the
+  vault-pass") — that note predates sealing; the now-sealed file's
+  `drwxr-x--- root:catalyst-job-vault` directory perms (no `other`
+  bits) confirm `netauto-operators` isn't in that group.
+- **`netauto-svc`'s own sudo-gated decrypt — the one ADR-0014 actually
+  depends on for `status`/`preview`/`list-templates` at runtime —
+  FAILED**: `sudo: a password is required`. The grant itself
+  (`deploy/sudoers.d/netauto-svc` line 61,
+  `netauto-svc ALL=(root) NOPASSWD: /usr/bin/systemd-creds decrypt
+  --name=vault_pass /etc/catalyst-center-automation-svc/vault_pass.cred`)
+  matches the probed command verbatim, so this isn't a wildcard
+  sudoers-matching bug — `provision-accounts.sh` only *echoes a
+  reminder* to install this file (its own lines 167-169), it never
+  copies it into `/etc/sudoers.d/` itself. Most likely
+  `/etc/sudoers.d/catalyst-job-netauto-svc` on this host either doesn't
+  exist yet, or predates the ADR-0014 grant being added to the source
+  file (only has the `arm`/`stop` lines).
+
+  **Open task — install/refresh this sudoers file on the VM, then
+  re-verify:**
+  ```bash
+  # from the live checkout, e.g. /opt/automation/catalyst_job_scheduler
+  visudo -cf deploy/sudoers.d/netauto-svc        # validate syntax first —
+                                                   # a broken file here can
+                                                   # take sudo down for the
+                                                   # whole host (doc 14 §14.4)
+  sudo cp deploy/sudoers.d/netauto-svc /etc/sudoers.d/catalyst-job-netauto-svc
+  sudo chown root:root /etc/sudoers.d/catalyst-job-netauto-svc
+  sudo chmod 0440 /etc/sudoers.d/catalyst-job-netauto-svc
+
+  # re-run the exact probe that failed (tshoot/log_output.txt) to confirm:
+  sudo -u netauto-svc sudo -n /usr/bin/systemd-creds decrypt --name=vault_pass /etc/catalyst-center-automation-svc/vault_pass.cred >/dev/null \
+    && echo "confirmed: netauto-svc can decrypt the vault-pass via the sudo-gated grant" \
+    || echo "netauto-svc still can't - check /etc/sudoers.d/catalyst-job-netauto-svc was installed"
+  ```
+  Until this passes, `status`/`preview`/`list-templates` cannot
+  actually retrieve the vault password on this host — `arm`/`stop`
+  are unaffected (separate grant, lines 46-47 of the same file,
+  already working since they predate ADR-0014).
 
 ---
 
