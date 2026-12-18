@@ -924,3 +924,9 @@ confirmed: netauto-operators has no access to the sealed file (expected)
 confirmed: netauto-operators cannot invoke the decrypt command (expected)
 drwxr-x--- 2 root catalyst-job-vault 25 Dec  9 09:37 /etc/catalyst-center-automation-svc
 [nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ 
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ ansible-vault decrypt  authentication/netbox_auth.yml --vault-password-file /etc/catalyst-center-automation-svc/vault_pass.cred
+[WARNING]: Error getting vault password file (default): The vault password file /etc/catalyst-center-automation-svc/vault_pass.cred was not found
+ERROR! The vault password file /etc/catalyst-center-automation-svc/vault_pass.cred was not found
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$  sudo ansible-vault decrypt  authentication/netbox_auth.yml --vault-password-file /etc/catalyst-center-automation-svc/vault_pass.cred
+ERROR! input is not vault encrypted data. /opt/automation/catalyst_job_scheduler-workdir/authentication/netbox_auth.yml is not a vault encrypted file for /opt/automation/catalyst_job_scheduler-workdir/authentication/netbox_auth.yml
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ 
