@@ -12,7 +12,7 @@ real-run finding will live in `docs/findings/<component>.md` once
 there's a real executor to find bugs in. This file points at those
 rather than narrating them.
 
-## Current maturity: pre-T1 — M1/M2/M3/M4/M6/M7 of 7 built (M4 confirmed against a live deploy 2026-12-09; M7's `v0.1.2` completed and fully verified on the real host 2026-12-17/18 - 2026-12-21, first completed deploy this tool has had), M5 not yet started (2026-10-28, scope revised 2026-12-02, build started 2026-12-03).
+## Current maturity: pre-T1 — M1/M2/M3/M4/M6/M7 of 7 built (M4 confirmed against a live deploy 2026-12-09; M7's `v0.1.2` completed and fully verified on the real host 2026-12-17/18 - 2026-12-21, first completed deploy this tool has had), M5 not yet built (2026-10-28, scope revised 2026-12-02, build started 2026-12-03; design scoped 2026-12-21, see ADR-0015).
 
 This tool was scoped entirely through a design conversation before any
 Ansible role or Catalyst Center API integration was written (doc 11
@@ -599,9 +599,14 @@ merged with tests and this file updated:
       plus one group. README gained a new step "4b" showing the
       literal commands + a functional probe, same pattern as
       everywhere else.
-- [ ] **M5 — missed-job sweep + notifier.** Every Webex/syslog message
-      includes `requester` (tool-owner-confirmed 2026-12-03 — tracked as
-      a test assertion once the notifier exists).
+- [ ] **M5 — missed-job sweep + notifier.** Scoped 2026-12-21, not yet
+      built — see
+      [ADR-0015](adr/0015-missed-job-sweep-and-webex-only-notifier.md)
+      for the full design (`gnoc-service`-run sweep, watermarked,
+      missed-only Webex alert, syslog forwarding shipped alongside it).
+      Every Webex/syslog message includes `requester`
+      (tool-owner-confirmed 2026-12-03 — tracked as a test assertion
+      once the notifier exists).
 - [x] **M6 — `netauto` wiring**, built out of order (ahead of M4/M5,
       which need real inputs from the tool owner this doesn't). Two
       new pieces:
