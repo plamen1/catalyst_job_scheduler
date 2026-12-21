@@ -106,3 +106,43 @@ def test_decrypt_raises_clear_error_when_binary_missing(monkeypatch):
             Path("/opt/x/config/catalyst_center_credentials.yml"),
             "dc-east",
         )
+
+
+def test_decrypt_webex_credential_returns_token_and_room_id(monkeypatch):
+    monkeypatch.setattr(
+        vault_credential.subprocess,
+        "run",
+        _fake_run(stdout="webex_bot_token: fake-token\nwebex_room_id: fake-room\n"),
+    )
+    token, room_id = vault_credential.decrypt_webex_credential(
+        Path("/etc/catalyst-center-automation-svc/.vault_pass"),
+        Path("/opt/x/authentication/webex_notify.yml"),
+    )
+    assert token == "fake-token"
+    assert room_id == "fake-room"
+
+
+def test_decrypt_webex_credential_raises_when_fields_missing(monkeypatch):
+    monkeypatch.setattr(
+        vault_credential.subprocess,
+        "run",
+        _fake_run(stdout="webex_bot_token: fake-token\n"),
+    )
+    with pytest.raises(
+        vault_credential.CredentialDecryptError, match="webex_bot_token/webex_room_id"
+    ):
+        vault_credential.decrypt_webex_credential(
+            Path("/etc/catalyst-center-automation-svc/.vault_pass"),
+            Path("/opt/x/authentication/webex_notify.yml"),
+        )
+
+
+def test_decrypt_webex_credential_raises_on_non_mapping_yaml(monkeypatch):
+    monkeypatch.setattr(
+        vault_credential.subprocess, "run", _fake_run(stdout="- just\n- a\n- list\n")
+    )
+    with pytest.raises(vault_credential.CredentialDecryptError, match="not a mapping"):
+        vault_credential.decrypt_webex_credential(
+            Path("/etc/catalyst-center-automation-svc/.vault_pass"),
+            Path("/opt/x/authentication/webex_notify.yml"),
+        )

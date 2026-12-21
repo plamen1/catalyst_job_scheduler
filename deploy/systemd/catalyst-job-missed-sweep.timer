@@ -1,0 +1,22 @@
+# docs/adr/0015 - 5-minute cadence, derived from FIRE_TOLERANCE
+# (helper/dispatch.py, 5 minutes) rather than guessed - closes
+# docs/adr/0002's own open "cadence... TODO". Persistent=true is
+# correct here, unlike every per-job fire timer (which deliberately
+# sets Persistent=false, ADR-0002's own "no catch-up firing" rule): a
+# missed sweep TICK catching up after a VM outage is exactly the
+# detection this sweep exists to perform, never a late device push -
+# there is nothing here for ADR-0002's "late is worse than never" rule
+# to apply to.
+#
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now catalyst-job-missed-sweep.timer
+#
+[Unit]
+Description=catalyst_job_scheduler - missed-job sweep, every 5 minutes
+
+[Timer]
+OnCalendar=*:0/5
+Persistent=true
+
+[Install]
+WantedBy=timers.target

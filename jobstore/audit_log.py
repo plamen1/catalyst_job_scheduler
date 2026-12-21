@@ -36,9 +36,18 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess  # nosec
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Dict, Iterator, List, Optional, Set
+
+# jobstore/ sits one level under the repo root, same as scripts/ -
+# docs/adr/0015 vendors send_syslog.py from doc 13 rather than
+# re-deriving it (same file aws_prefix_update/obj_fw_block/netbox each
+# already vendor, copied as-is per that file's own provenance note).
+_SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
+_SYSLOG_APP_NAME = "catalyst_job_scheduler"
 
 ACTION_ARMED = "armed"
 ACTION_FIRED = "fired"
@@ -93,7 +102,55 @@ def append_event(
         handle.write(line + "\n")
         handle.flush()
         os.fsync(handle.fileno())
+    forward_to_syslog(line, action)
     return line
+
+
+def forward_to_syslog(line: str, action: str) -> None:
+    """Best-effort secondary copy of the EXACT line `append_event` just
+    wrote (docs/adr/0015) - never re-serialized, per this function's
+    own docstring commitment above. Silently a no-op until
+    `SYSLOG_HOST`/`REPORTING_HOST` are both set in the environment (no
+    deployment has configured this yet, same convention
+    `netbox/scripts/audit_log.py` already uses for the identical gate);
+    a forwarding failure is logged to stderr and otherwise swallowed,
+    never allowed to fail the caller's own run - the local file above
+    is already the authoritative record regardless of whether this
+    secondary copy ever arrives. This tool has no per-device
+    `target_host` concept (a job names a `catalyst_center`/template,
+    never a single managed switch), so every message's STRUCTURED-DATA
+    is doc 13's own nilvalue.
+    """
+    host = os.environ.get("SYSLOG_HOST")
+    reporting_host = os.environ.get("REPORTING_HOST")
+    if not host or not reporting_host:
+        return
+    port = os.environ.get("SYSLOG_PORT", "514")
+    try:
+        subprocess.run(  # nosec
+            [
+                sys.executable,
+                str(_SCRIPTS_DIR / "send_syslog.py"),
+                "--host",
+                host,
+                "--port",
+                port,
+                "--hostname",
+                reporting_host,
+                "--app-name",
+                _SYSLOG_APP_NAME,
+                "--msgid",
+                action,
+            ],
+            input=line,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(
+            f"audit_log: syslog forwarding failed (non-fatal): {exc}", file=sys.stderr
+        )
 
 
 def iter_events(audit_log_path: Path) -> Iterator[Dict[str, Any]]:
@@ -144,3 +201,26 @@ def has_event(
             continue
         return True
     return False
+
+
+def occurrence_times_with_outcome(audit_log_path: Path, job_id: str) -> Set[str]:
+    """Every `occurrence_time` already recorded for this job, whichever
+    action wrote it - `fired`/`completed`/`configuration_error`/
+    `credential_invalid`/`rejected`/`failed`, or the missed-job sweep's
+    own keyed `missed` write (`docs/adr/0015`). An occurrence whose key
+    appears here has already been handled; `helper/dispatch.py`'s
+    `_handle_sweep` never alerts on it twice.
+
+    The late-start guard's own reactive `missed` write
+    (`docs/adr/0002`, `helper/dispatch.py`'s `_handle_fire`) carries no
+    `occurrence_time` at all and deliberately never appears here - see
+    ADR-0015 Decision item 4 for why that's by design, not a gap: the
+    sweep is the only thing that ever sends a Webex alert, and adding a
+    key to the guard's own write would make the sweep treat that
+    occurrence as already resolved and skip alerting on it entirely.
+    """
+    return {
+        event["occurrence_time"]
+        for event in events_for_job(audit_log_path, job_id)
+        if isinstance(event.get("occurrence_time"), str)
+    }

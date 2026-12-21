@@ -12,7 +12,7 @@ real-run finding will live in `docs/findings/<component>.md` once
 there's a real executor to find bugs in. This file points at those
 rather than narrating them.
 
-## Current maturity: pre-T1 — M1/M2/M3/M4/M6/M7 of 7 built (M4 confirmed against a live deploy 2026-12-09; M7's `v0.1.2` completed and fully verified on the real host 2026-12-17/18 - 2026-12-21, first completed deploy this tool has had), M5 not yet built (2026-10-28, scope revised 2026-12-02, build started 2026-12-03; design scoped 2026-12-21, see ADR-0015).
+## Current maturity: pre-T1 — M1/M2/M3/M4/M6/M7 of 7 built (M4 confirmed against a live deploy 2026-12-09; M7's `v0.1.2` completed and fully verified on the real host 2026-12-17/18 - 2026-12-21, first completed deploy this tool has had), M5 built 2026-12-21 (see ADR-0015) but **not yet run on a real host** - every milestone now has real code; T1 still blocked on documentation (see T1 checklist below) and on M5's own real-host confirmation.
 
 This tool was scoped entirely through a design conversation before any
 Ansible role or Catalyst Center API integration was written (doc 11
@@ -599,14 +599,22 @@ merged with tests and this file updated:
       plus one group. README gained a new step "4b" showing the
       literal commands + a functional probe, same pattern as
       everywhere else.
-- [ ] **M5 — missed-job sweep + notifier.** Scoped 2026-12-21, not yet
-      built — see
+- [x] **M5 — missed-job sweep + notifier.** Scoped 2026-12-21, built
+      2026-12-21 — see
       [ADR-0015](adr/0015-missed-job-sweep-and-webex-only-notifier.md)
       for the full design (`gnoc-service`-run sweep, watermarked,
       missed-only Webex alert, syslog forwarding shipped alongside it).
       Every Webex/syslog message includes `requester`
-      (tool-owner-confirmed 2026-12-03 — tracked as a test assertion
-      once the notifier exists).
+      (tool-owner-confirmed 2026-12-03 — now a real test assertion,
+      `test_helper_webex_notify.py`/`test_helper_dispatch.py`'s own
+      sweep tests). Real code, passing pytest/black/mypy/bandit — see
+      README's "Service / deploy" step 7 and its own "M5... never run
+      on a real host at all" caveat; **not yet confirmed against the
+      real VM**, same category as the rest of M7's own unconfirmed
+      deploy mechanics. `docs/architecture.md`/`docs/pipelines/*.md`/
+      diagrams remain the pre-existing, whole-tool gap tracked below
+      (doc 11 §11.3) — "missed-job sweep" added to that tracked flow
+      list, not given its own pipeline doc ahead of the rest.
 - [x] **M6 — `netauto` wiring**, built out of order (ahead of M4/M5,
       which need real inputs from the tool owner this doesn't). Two
       new pieces:
@@ -1201,18 +1209,24 @@ The guardrails below substitute for it; none are built yet.
 - [ ] Automated rollback — see README.md's own "Rollback procedure"
       TODO; genuinely undecided, needs its own deliberate "Model
       decision" entry once the deploy API shape is known.
-- [ ] `armed`/`fired`/`missed`/`expired`/`credential_invalid` audit-log
+- [x] `armed`/`fired`/`missed`/`expired`/`credential_invalid` audit-log
       sequence + the missed-job sweep — see
       [docs/adr/0002-no-catchup-firing-on-missed-window.md](adr/0002-no-catchup-firing-on-missed-window.md)
       and its [ADR-0004](adr/0004-recurring-jobs-and-template-owned-switches.md)/
-      [ADR-0006](adr/0006-authentication-architecture-master-credential-and-helper-mediated-access.md)
-      amendments. Not built yet; this is the mechanism that makes a
-      VM-down miss (or a stale/rotated master credential) visible
-      instead of silent. For a recurring job the sweep must compute
-      expected occurrences from the recurrence rule and claim `fired`
-      per `(job_id, occurrence_time)`, not per job id. A rejected
+      [ADR-0006](adr/0006-authentication-architecture-master-credential-and-helper-mediated-access.md)/
+      [ADR-0015](adr/0015-missed-job-sweep-and-webex-only-notifier.md)
+      amendments. Built 2026-12-21 (M5) — the audit-log sequence was
+      already real (M2/M3); the sweep itself (`helper/dispatch.py`'s
+      `_handle_sweep`) is what's new, and it's the mechanism that makes
+      a VM-down miss (or a stale/rotated master credential) visible
+      instead of silent, per-occurrence, not per job id, clamped to
+      each job's own armed/stop/expiry time so it never alerts on an
+      occurrence that could never have fired. Still **unverified on a
+      real host** - see README's "Service / deploy" step 7. A rejected
       auth call at fire time writes `credential_invalid`, alerts once,
-      and must not retry.
+      and must not retry (unchanged, real since M3/M4 - the sweep
+      never re-checks a `credential_invalid` occurrence either, since
+      it already has a recorded outcome).
 - [x] Run via `netauto`, not raw `ansible-playbook` — wired 2026-12-03
       (M6, `netauto`'s own `catalyst_job` domain + this repo's
       `netauto_bridge/`). Not installed on any real host yet (M7) -
@@ -1260,7 +1274,11 @@ test. Not reachable yet.
       demo-scenarios.md`, rollback runbook, owner/on-call. **None of
       these exist yet** — explicitly tracked here, not silently
       deferred, per this project's own "pipeline docs on merge"
-      discipline.
+      discipline. Flows needing their own `docs/pipelines/*.md` once
+      this gets built: arm, fire (+ the late-start guard), stop,
+      refresh-registry, and (added 2026-12-21, M5) the missed-job
+      sweep (ADR-0015 - detection/clamp/dedup + the Webex alert +
+      syslog forwarding).
 - [x] Risk tier assigned — **High**, see README.md's "Risk tier"
       section and ADR-0001 for why it deviates from this family's
       default High-risk shape (no approval gate).
@@ -1392,10 +1410,13 @@ of 2026-12-02:
   - not re-derived, consumed as-is via `ansible-inventory`. Still
   genuinely unverified in the sense that `refresh-registry` has not
   actually run against the real NetBox instance yet.
-- The missed-job sweep's own cadence/grace-period length, and how it
-  enumerates "expected occurrences" from a recurrence rule in code —
-  needs a real executor's typical deploy+poll duration first, not a
-  guess.
+- **Settled 2026-12-21** (ADR-0015): the missed-job sweep's own cadence
+  (5 minutes) and grace period (`FIRE_TOLERANCE` + 5-minute buffer,
+  `helper/dispatch.py`'s `SWEEP_GRACE_PERIOD`) are derived from M4's
+  own real deploy+poll timing (ADR-0013) and `fire`'s own late-start
+  tolerance, not guessed independently; "expected occurrences" reuses
+  `scheduling/calendar.py`'s own `expected_occurrences`, already built
+  for `fire`'s late-start guard - no second, parallel implementation.
 - The protected-device deny-list's real content, and its source-of-truth
   mapping of template → device list — **narrowed 2026-12-02**: Catalyst
   Center's deploy API requires the caller to pass target devices

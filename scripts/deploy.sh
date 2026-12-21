@@ -427,7 +427,7 @@ if getent group catalyst-job-vault >/dev/null 2>&1; then
     chmod 0640 "$CHECKOUT_DIR/config/catalyst_center_credentials.yml"
   fi
 else
-  echo "deploy: WARNING - group catalyst-job-vault doesn't exist yet (run scripts/provision-accounts.sh first) - authentication/netbox_auth.yml and config/catalyst_center_credentials.yml are left world-readable (0644) after this deploy" >&2
+  echo "deploy: WARNING - group catalyst-job-vault doesn't exist yet (run scripts/provision-accounts.sh first) - authentication/netbox_auth.yml, authentication/webex_notify.yml, and config/catalyst_center_credentials.yml are left world-readable (0644) after this deploy" >&2
 fi
 
 # This tool's own per-release venv (doc 11 §11.2 step 7 - one venv per

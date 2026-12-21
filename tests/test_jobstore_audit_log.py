@@ -5,6 +5,18 @@ import pytest
 from jobstore import audit_log
 
 
+@pytest.fixture(autouse=True)
+def _clear_syslog_env(monkeypatch):
+    # Hermetic regardless of the host's own shell - forward_to_syslog's
+    # no-op gate (SYSLOG_HOST/REPORTING_HOST both unset) must be the
+    # default for every test in this file unless a test explicitly
+    # sets them itself, same convention netbox's own audit_log tests
+    # already use for the identical gate.
+    monkeypatch.delenv("SYSLOG_HOST", raising=False)
+    monkeypatch.delenv("SYSLOG_PORT", raising=False)
+    monkeypatch.delenv("REPORTING_HOST", raising=False)
+
+
 def test_append_event_returns_exact_line_written(tmp_path):
     path = tmp_path / "audit_log.jsonl"
     line = audit_log.append_event(
@@ -98,3 +110,85 @@ def test_has_event_matches_occurrence_time(tmp_path):
     )
     assert audit_log.has_event(path, "cj-aaa", "fired", "2026-01-01T02:00:00Z") is True
     assert audit_log.has_event(path, "cj-aaa", "fired", "2026-01-02T02:00:00Z") is False
+
+
+def test_occurrence_times_with_outcome_collects_every_keyed_action(tmp_path):
+    path = tmp_path / "audit_log.jsonl"
+    audit_log.append_event(
+        path,
+        action="fired",
+        job_id="cj-aaa",
+        requester="a",
+        occurrence_time="2026-01-01T02:00:00Z",
+    )
+    audit_log.append_event(
+        path,
+        action="completed",
+        job_id="cj-aaa",
+        requester="a",
+        occurrence_time="2026-01-01T02:00:00Z",
+    )
+    audit_log.append_event(
+        path,
+        action="configuration_error",
+        job_id="cj-aaa",
+        requester="a",
+        occurrence_time="2026-01-02T02:00:00Z",
+    )
+    # Unkeyed - the late-start guard's own reactive `missed` write
+    # (docs/adr/0002) must never appear here.
+    audit_log.append_event(path, action="missed", job_id="cj-aaa", requester="a")
+    assert audit_log.occurrence_times_with_outcome(path, "cj-aaa") == {
+        "2026-01-01T02:00:00Z",
+        "2026-01-02T02:00:00Z",
+    }
+
+
+def test_occurrence_times_with_outcome_empty_for_unknown_job(tmp_path):
+    path = tmp_path / "audit_log.jsonl"
+    assert audit_log.occurrence_times_with_outcome(path, "cj-aaa") == set()
+
+
+def test_forward_to_syslog_noop_without_env(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        audit_log.subprocess, "run", lambda *a, **k: calls.append((a, k))
+    )
+    audit_log.forward_to_syslog('{"action": "armed"}', "armed")
+    assert calls == []
+
+
+def test_forward_to_syslog_forwards_exact_line_when_configured(tmp_path, monkeypatch):
+    monkeypatch.setenv("SYSLOG_HOST", "syslog.example.net")
+    monkeypatch.setenv("REPORTING_HOST", "catalyst-job-scheduler-vm")
+    calls = []
+
+    def _fake_run(args, **kwargs):
+        calls.append((args, kwargs))
+
+        class _Result:
+            returncode = 0
+
+        return _Result()
+
+    monkeypatch.setattr(audit_log.subprocess, "run", _fake_run)
+    line = '{"action": "missed", "job_id": "cj-aaa"}'
+    audit_log.forward_to_syslog(line, "missed")
+    assert len(calls) == 1
+    args, kwargs = calls[0]
+    assert str(audit_log._SCRIPTS_DIR / "send_syslog.py") in args
+    assert "--host" in args and "syslog.example.net" in args
+    assert "--msgid" in args and "missed" in args
+    assert kwargs["input"] == line  # exact bytes, never re-serialized
+
+
+def test_forward_to_syslog_swallows_subprocess_errors(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("SYSLOG_HOST", "syslog.example.net")
+    monkeypatch.setenv("REPORTING_HOST", "catalyst-job-scheduler-vm")
+
+    def _raise(*args, **kwargs):
+        raise OSError("boom")
+
+    monkeypatch.setattr(audit_log.subprocess, "run", _raise)
+    audit_log.forward_to_syslog('{"action": "armed"}', "armed")  # must not raise
+    assert "non-fatal" in capsys.readouterr().err

@@ -1,0 +1,34 @@
+# docs/adr/0015 - the missed-job sweep. Runs as gnoc-service, the same
+# identity the fire-time units already use (scheduling/units.py), NOT
+# netauto-svc (ADR-0015's own Context - doc 14 §14.4's "netauto-svc
+# only ever runs through the sudo path" invariant, and netauto-svc
+# only holds a read-only ACL on var/, never write). No sudo anywhere
+# in this unit's own chain, so it keeps NoNewPrivileges=true, same
+# reasoning scheduling/units.py's fire-time unit already documents.
+[Unit]
+Description=catalyst_job_scheduler - missed-job sweep + Webex alert
+
+[Service]
+Type=oneshot
+User=gnoc-service
+NoNewPrivileges=true
+RuntimeDirectory=catalyst-job-missed-sweep
+Environment=HOME=/run/catalyst-job-missed-sweep
+Environment=ANSIBLE_LOCAL_TEMP=/run/catalyst-job-missed-sweep/.ansible-tmp
+# Same sealed vault-pass the fire-time unit reads (docs/adr/0014) -
+# needed here to decrypt authentication/webex_notify.yml
+# (docs/adr/0015 Decision item 6), not a new mechanism.
+LoadCredentialEncrypted=vault_pass:/etc/catalyst-center-automation-svc/vault_pass.cred
+# No WorkingDirectory=/Environment=PATH=/CATALYST_JOB_REPO= here, unlike
+# catalyst-job-registry-refresh.service - that unit needs them because
+# ansible-inventory (its own real call) resolves NetBox's dynamic
+# inventory plugin, which needs this tool's venv on PATH for its own
+# module resolution. This unit's only subprocess call is a bare
+# `ansible-vault view` (helper/vault_credential.py's
+# decrypt_webex_credential - no collection, no plugin loading) via the
+# SAME absolute venv_bin-resolved path and minimal environment the
+# fire-time unit's own identical call already relies on in production
+# (cli.py's build_context - ansible_vault_bin defaults to an absolute
+# path under $CATALYST_JOB_REPO/.venv/bin, never bare "ansible-vault"
+# on $PATH) - mirroring the fire unit here, not registry-refresh's.
+ExecStart=/opt/automation/catalyst_job_scheduler/bin/catalyst-job-helper sweep
