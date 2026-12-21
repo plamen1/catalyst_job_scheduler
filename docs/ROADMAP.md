@@ -648,6 +648,28 @@ merged with tests and this file updated:
         because M3 is the root-owned side of that call, not the
         netauto-svc side.
 
+      **2026-12-21 correction - this milestone was genuinely
+      incomplete, not just unverified.** Registering the domain in
+      `registry.py` was assumed to be sufficient for `netauto
+      catalyst_job ...` to work; it isn't - every other domain's
+      actual CLI commands are hand-written Typer sub-apps in that
+      repo's own `src/netauto/cli.py`, and nobody ever added one for
+      `catalyst_job`. First real attempt to run it (real-host
+      verification of M5/v0.1.4) found nothing under `netauto --help`
+      at all. Fixed same day in `netauto` itself (`feature/catalyst-
+      job-cli-commands`, merged `434f1ca`): `list-catalyst-centers`/
+      `list-templates`/`preview`/`arm`/`stop`/`status` commands added,
+      following the existing fw/netbox pattern - `arm`/`stop` mutate
+      real state and gate behind a confirm prompt unless `--yes`, only
+      `arm` is schema-validated client-side (the other five's smaller
+      ad-hoc payloads have no schema of their own to validate against;
+      real validation for those happens server-side in this repo's own
+      `helper/dispatch.py`, same as always). 15 new tests there (375
+      total in that repo). `netauto_bridge/translate.py`'s own
+      reshaping logic needed no changes at all - it was already correct,
+      just never actually reachable from a real CLI invocation before
+      now.
+
       21 new tests across both repos (netauto: 348 passed, 2 skipped,
       up from 338; this repo: 169 passed, up from 148). `black`/`mypy`/
       `bandit` clean in both.
