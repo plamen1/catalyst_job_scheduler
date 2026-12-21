@@ -12,7 +12,7 @@ real-run finding will live in `docs/findings/<component>.md` once
 there's a real executor to find bugs in. This file points at those
 rather than narrating them.
 
-## Current maturity: pre-T1 — M1/M2/M3/M4/M6/M7 of 7 built (M4 confirmed against a live deploy 2026-12-09; M7's `v0.1.2` completed on the real host 2026-12-17/18 - first completed deploy this tool has had, but one real gap found: `netauto-svc`'s sudo-gated vault-pass decrypt grant isn't installed/working on that host yet, see that entry below for the exact commands to fix and re-verify), M5 not yet started (2026-10-28, scope revised 2026-12-02, build started 2026-12-03).
+## Current maturity: pre-T1 — M1/M2/M3/M4/M6/M7 of 7 built (M4 confirmed against a live deploy 2026-12-09; M7's `v0.1.2` completed and fully verified on the real host 2026-12-17/18 - 2026-12-21, first completed deploy this tool has had), M5 not yet started (2026-10-28, scope revised 2026-12-02, build started 2026-12-03).
 
 This tool was scoped entirely through a design conversation before any
 Ansible role or Catalyst Center API integration was written (doc 11
