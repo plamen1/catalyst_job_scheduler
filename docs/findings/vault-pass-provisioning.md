@@ -1,6 +1,6 @@
 # Finding: `netauto-svc` can't decrypt the vault-pass on the real host
 
-**Status: open.** Found 2026-12-17/18 during the first completed real
+**Status: resolved (2026-12-21).** Found 2026-12-17/18 during the first completed real
 deploy of `v0.1.2` (`tshoot/log_output.txt`, commits `fcdab41`,
 `9af7002`, `4c75d13`, `b2d66c0`). See `docs/ROADMAP.md`'s matching
 2026-12-17/18 entry for the deploy narrative — this file is the
