@@ -450,20 +450,50 @@ $EDITOR authentication/netbox_auth.yml
 ansible-vault encrypt --vault-password-file bin/catalyst-job-vault-pass-script \
     authentication/netbox_auth.yml
 
-# authentication/webex_notify.yml (docs/adr/0015, M5) - reuses the
-# fleet's EXISTING Webex bot/room (the same one aws_prefix_update's/
-# obj_fw_block's own SERVICE_NOTIFY.yml already posts into) - ask
-# whoever owns that bot/room for the token/room id, don't mint a new
-# bot for this tool. See authentication/webex_notify.example.yml:
+# authentication/webex_notify.yml (docs/adr/0015/0016, M5) - the bot
+# TOKEN only now, not the room id (see the room id step right below -
+# docs/adr/0016 split the two: the room id isn't actually secret, so
+# it doesn't need to go through ansible-vault at all). Reuses the
+# fleet's EXISTING Webex bot (the same one aws_prefix_update's/
+# obj_fw_block's own SERVICE_NOTIFY.yml already posts with) - ask
+# whoever owns that bot for the token, don't mint a new one for this
+# tool. See authentication/webex_notify.example.yml:
 cp authentication/webex_notify.example.yml authentication/webex_notify.yml
 $EDITOR authentication/webex_notify.yml
 ansible-vault encrypt --vault-password-file bin/catalyst-job-vault-pass-script \
     authentication/webex_notify.yml
 
 git add config/catalyst_center_credentials.yml authentication/netbox_auth.yml authentication/webex_notify.yml
-git commit -m "Real Catalyst Center credential + NetBox read token + Webex notify bot/room (encrypted)"
+git commit -m "Real Catalyst Center credential + NetBox read token + Webex bot token (encrypted)"
 git push origin main
 git tag v0.1.0 && git push origin v0.1.0   # check `git tag -l` first - don't recut a version that already exists
+```
+
+**3a. Fill in the two NOT-secret config files (docs/adr/0016, M5)** —
+   `webex_room_id` and the syslog destination are plain, committed
+   settings, not vault material (a room id/syslog target grant no
+   capability on their own) — edit and commit like any other config
+   change, no `ansible-vault`, no root required, no VM session needed
+   at all (this can be done from any checkout with push access, same
+   as step 1):
+
+```bash
+# config/webex_notify.yml - the room the sweep's Webex alert posts
+# into (the bot TOKEN itself stays in step 3's vault-encrypted
+# authentication/webex_notify.yml - this is only the room id):
+$EDITOR config/webex_notify.yml   # webex_room_id: CHANGE-ME -> the real room id
+
+# config/syslog.json - where jobstore/audit_log.py's forward_to_syslog()
+# sends its copy of every audit event (docs/adr/0015/0016) - leave the
+# CHANGE-ME placeholders in place and forwarding simply stays a no-op
+# (see "Syslog forwarding" below) until a real collector exists:
+$EDITOR config/syslog.json   # syslog_host/reporting_host: CHANGE-ME -> real values
+
+git add config/webex_notify.yml config/syslog.json
+git commit -m "Real Webex room id + syslog destination (non-secret)"
+git push origin main
+# Cut into whichever tag covers this deploy - no required ordering
+# against steps 1/3 above, same as step 1's own note.
 ```
 
 **4. Deploy whichever tag actually has what you need in it** — check
@@ -669,12 +699,14 @@ sudo CATALYST_JOB_SCHEDULER_REPO_URL=<url> ./scripts/deploy.sh v0.1.3
 ```
 
 **7. Install the missed-job sweep's own timer (docs/adr/0015, M5)** —
-   needs step 3's `authentication/webex_notify.yml` to already exist
-   and be readable by `gnoc-service` (step 4a above) before its first
-   tick does anything useful; a missing/unreadable credential file
-   just shows up as `errors` in its own output (`_handle_sweep` never
+   needs step 3's `authentication/webex_notify.yml` (bot token) to
+   already exist and be readable by `gnoc-service` (step 4a above),
+   AND step 3a's `config/webex_notify.yml` to have a real
+   `webex_room_id` (not the `CHANGE-ME` placeholder), before its first
+   tick does anything useful; either one missing/unconfigured just
+   shows up as `errors` in its own output (`_handle_sweep` never
    crashes over it), not a hard prerequisite, but there is nothing for
-   it to usefully alert on without it:
+   it to usefully alert on without both:
 
 ```bash
 sudo cp deploy/systemd/catalyst-job-missed-sweep.service deploy/systemd/catalyst-job-missed-sweep.timer \
@@ -856,24 +888,33 @@ copy of [doc 13](https://github.com/plamen1/automation-design/blob/main/docs/13-
 re-serialized, so the local file and the syslog copy can never
 independently drift.
 
-**It is a no-op until `SYSLOG_HOST`/`REPORTING_HOST` are both set in
-the calling process's own environment** (`SYSLOG_PORT` defaults to
-`514`) — no deployment has configured this yet, and **no unit file in
-this repo sets them**: not the fire-time unit
-(`scheduling/units.py`), not `catalyst-job-registry-refresh.service`,
-not `catalyst-job-missed-sweep.service`. Document the real
-`SYSLOG_HOST`/`SYSLOG_PORT`/`REPORTING_HOST` values here and add
-`Environment=` lines to whichever unit(s) should actually forward,
-once a real collector exists — never commit real values.
+**Source of the destination values, in order (docs/adr/0016)**: the
+`SYSLOG_HOST`/`SYSLOG_PORT`/`REPORTING_HOST` env vars, if `SYSLOG_HOST`
+AND `REPORTING_HOST` are BOTH set (an escape hatch for an ad-hoc run,
+and what every test in `test_jobstore_audit_log.py` uses); otherwise
+the plain, committed **`config/syslog.json`** (step 3a above) — not
+secret, same `config/`-not-`authentication/` treatment
+`config/tls_policy.json` already gets. **It is a no-op until one of
+those two actually resolves** — `config/syslog.json` ships with
+`CHANGE-ME` placeholders, which count the same as "not configured at
+all," and **no unit file in this repo sets the env vars either**: not
+the fire-time unit (`scheduling/units.py`), not
+`catalyst-job-registry-refresh.service`, not
+`catalyst-job-missed-sweep.service`. Fill in step 3a's real values
+once a real collector exists — never commit real values via the env-
+var path (there's nothing to commit there anyway; that path is
+process-environment-only).
 
-**`arm`/`stop` cannot reach a syslog collector at all, by construction,
-even once the above is configured** — they run through the
-`netauto-svc` sudo-mediated path (`docs/adr/0008`), and that sudoers
-grant has no `SETENV` (deliberately — doc 14 §14.4), so `SYSLOG_HOST`/
-`REPORTING_HOST` set in an interactive operator's own shell never
-reach the root-owned launcher at all. Only `fire`'s/`refresh-registry`'s/
-`sweep`'s own systemd units (which set `Environment=` directly in the
-unit file, not inherited from any shell) can ever actually forward.
+**`arm`/`stop` are the one exception — they cannot reach a syslog
+collector at all, by construction, regardless of how `config/syslog.json`
+is filled in** — they run through the `netauto-svc` sudo-mediated path
+(`docs/adr/0008`), and that sudoers grant has no `SETENV`
+(deliberately — doc 14 §14.4). This only matters for the ENV-VAR
+override path (an interactive operator's own `SYSLOG_HOST`/
+`REPORTING_HOST` never reaches the root-owned launcher either way);
+`config/syslog.json` is a plain file read directly off disk, so
+`arm`/`stop` read the SAME file `fire`/`refresh-registry`/`sweep` do —
+once it's filled in, **every** verb forwards, `arm`/`stop` included.
 
 ## Repository layout
 
@@ -912,12 +953,18 @@ config/            catalyst_centers.json (real, non-secret per-instance
                     encrypted username+password per instance - does not
                     exist until a real instance is provisioned),
                     catalyst_center_credentials.example.yml, tls_policy.json,
-                    tls_policy.example.json
+                    tls_policy.example.json, webex_notify.yml (real,
+                    plain, non-secret webex_room_id - ships with a
+                    CHANGE-ME placeholder, ADR-0016), syslog.json (real,
+                    plain, non-secret syslog_host/syslog_port/
+                    reporting_host - ships with CHANGE-ME placeholders,
+                    ADR-0015/0016)
 authentication/    netbox_auth.yml (real, ansible-vault-encrypted NetBox
                     read-only token - does not exist until created,
                     ADR-0009), netbox_auth.example.yml, webex_notify.yml
-                    (real, ansible-vault-encrypted Webex bot token +
-                    plain room id - does not exist until created,
+                    (real, ansible-vault-encrypted Webex bot token ONLY
+                    - the room id lives in config/webex_notify.yml
+                    instead, ADR-0016 - does not exist until created,
                     ADR-0015), webex_notify.example.yml
 inventories/       production/netbox_catalyst_centers.yml - the real
                     netbox.netbox.nb_inventory plugin config
@@ -968,6 +1015,7 @@ docs/
 - [docs/adr/0013-deploy-post-and-poll-real-shape.md](docs/adr/0013-deploy-post-and-poll-real-shape.md)
 - [docs/adr/0014-sealed-vault-pass-systemd-creds-vault-openbao-fork-point.md](docs/adr/0014-sealed-vault-pass-systemd-creds-vault-openbao-fork-point.md)
 - [docs/adr/0015-missed-job-sweep-and-webex-only-notifier.md](docs/adr/0015-missed-job-sweep-and-webex-only-notifier.md)
+- [docs/adr/0016-webex-room-id-and-syslog-destination-split-to-plain-config.md](docs/adr/0016-webex-room-id-and-syslog-destination-split-to-plain-config.md)
 - [docs/ROADMAP.md](docs/ROADMAP.md) — maturity tracked against
   [doc 10](https://github.com/plamen1/automation-design/blob/main/docs/10-implementation-roadmap.md)'s
   T1–T5 checkboxes.

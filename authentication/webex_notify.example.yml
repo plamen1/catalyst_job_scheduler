@@ -1,13 +1,18 @@
 # Template only, shown PLAINTEXT so the shape is visible - the real
 # authentication/webex_notify.yml must never be committed unencrypted.
-# Reuses the fleet's existing bot/room (docs/adr/0015 Decision item 6,
-# the same bot/room aws_prefix_update's/obj_fw_block's own
-# SERVICE_NOTIFY.yml already posts into) - ask whoever owns that
-# bot/room for the token/room id, don't mint a new bot for this tool.
+# Reuses the fleet's existing bot (docs/adr/0015/0016 - the same bot
+# aws_prefix_update's/obj_fw_block's own SERVICE_NOTIFY.yml already
+# posts with) - ask whoever owns that bot for the token, don't mint a
+# new one for this tool.
+#
+# ONLY the bot token lives here (docs/adr/0016, superseding ADR-0015
+# Decision item 6's original shape) - the room id is NOT secret and
+# lives in the plain, committed config/webex_notify.yml instead, never
+# behind the vault.
 #
 # To create the real file:
 #   cp authentication/webex_notify.example.yml authentication/webex_notify.yml
-#   $EDITOR authentication/webex_notify.yml   # fill in the real bot token + room id
+#   $EDITOR authentication/webex_notify.yml   # fill in the real bot token
 #   ansible-vault encrypt --vault-password-file bin/catalyst-job-vault-pass-script \
 #       authentication/webex_notify.yml
 #   git add authentication/webex_notify.yml   # commit the ENCRYPTED file
@@ -17,4 +22,3 @@
 # file with a single `ansible-vault view`, same convention as
 # config/catalyst_center_credentials.yml.
 webex_bot_token: CHANGE-ME
-webex_room_id: CHANGE-ME

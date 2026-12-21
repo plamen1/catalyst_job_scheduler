@@ -40,7 +40,7 @@ import subprocess  # nosec
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Set
+from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
 # jobstore/ sits one level under the repo root, same as scripts/ -
 # docs/adr/0015 vendors send_syslog.py from doc 13 rather than
@@ -106,26 +106,69 @@ def append_event(
     return line
 
 
-def forward_to_syslog(line: str, action: str) -> None:
-    """Best-effort secondary copy of the EXACT line `append_event` just
-    wrote (docs/adr/0015) - never re-serialized, per this function's
-    own docstring commitment above. Silently a no-op until
-    `SYSLOG_HOST`/`REPORTING_HOST` are both set in the environment (no
-    deployment has configured this yet, same convention
-    `netbox/scripts/audit_log.py` already uses for the identical gate);
-    a forwarding failure is logged to stderr and otherwise swallowed,
-    never allowed to fail the caller's own run - the local file above
-    is already the authoritative record regardless of whether this
-    secondary copy ever arrives. This tool has no per-device
-    `target_host` concept (a job names a `catalyst_center`/template,
-    never a single managed switch), so every message's STRUCTURED-DATA
-    is doc 13's own nilvalue.
+_SYSLOG_CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "syslog.json"
+_SYSLOG_PLACEHOLDER = "CHANGE-ME"
+
+
+def _resolve_syslog_settings() -> Optional[Tuple[str, str, str]]:
+    """(host, port, reporting_host), or `None` if forwarding isn't
+    configured yet. `SYSLOG_HOST`/`SYSLOG_PORT`/`REPORTING_HOST` env
+    vars win when BOTH `SYSLOG_HOST` and `REPORTING_HOST` are set -
+    the override every test in this file uses, and a quick escape
+    hatch for an ad-hoc run without touching the committed file.
+    Otherwise falls back to the plain, committed `config/syslog.json`
+    (docs/adr/0016) - non-secret, same `config/`-not-`authentication/`
+    treatment `config/tls_policy.json` already gets. Leftover
+    `CHANGE-ME` placeholders in that file count as "not configured
+    yet," same as the file not existing at all.
     """
     host = os.environ.get("SYSLOG_HOST")
     reporting_host = os.environ.get("REPORTING_HOST")
-    if not host or not reporting_host:
+    if host or reporting_host:
+        if not host or not reporting_host:
+            return None
+        return host, os.environ.get("SYSLOG_PORT", "514"), reporting_host
+
+    if not _SYSLOG_CONFIG_PATH.is_file():
+        return None
+    try:
+        data = json.loads(_SYSLOG_CONFIG_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    host = data.get("syslog_host")
+    reporting_host = data.get("reporting_host")
+    if (
+        not isinstance(host, str)
+        or not host
+        or host == _SYSLOG_PLACEHOLDER
+        or not isinstance(reporting_host, str)
+        or not reporting_host
+        or reporting_host == _SYSLOG_PLACEHOLDER
+    ):
+        return None
+    return host, str(data.get("syslog_port", 514)), reporting_host
+
+
+def forward_to_syslog(line: str, action: str) -> None:
+    """Best-effort secondary copy of the EXACT line `append_event` just
+    wrote (docs/adr/0015/0016) - never re-serialized, per this
+    function's own docstring commitment above. Silently a no-op until
+    `_resolve_syslog_settings` above finds something configured (no
+    deployment has configured this yet); a forwarding failure is
+    logged to stderr and otherwise swallowed, never allowed to fail
+    the caller's own run - the local file above is already the
+    authoritative record regardless of whether this secondary copy
+    ever arrives. This tool has no per-device `target_host` concept (a
+    job names a `catalyst_center`/template, never a single managed
+    switch), so every message's STRUCTURED-DATA is doc 13's own
+    nilvalue.
+    """
+    settings = _resolve_syslog_settings()
+    if settings is None:
         return
-    port = os.environ.get("SYSLOG_PORT", "514")
+    host, port, reporting_host = settings
     try:
         subprocess.run(  # nosec
             [

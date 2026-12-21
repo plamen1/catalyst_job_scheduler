@@ -19,23 +19,52 @@ correct as-is.
 from __future__ import annotations
 
 import time
+from pathlib import Path
+from typing import Any
 
 import requests
+import yaml
 
 _WEBEX_MESSAGES_URL = "https://webexapis.com/v1/messages"
 _RETRIES = 3
 _RETRY_DELAY_SECONDS = 2.0
 _TIMEOUT_SECONDS = 10.0
+_PLACEHOLDER = "CHANGE-ME"
 
 
 class WebexNotifyError(Exception):
-    """The Webex API call itself failed after every retry - a network
-    error, a non-200 response, or an unreachable host. Never includes
-    `bot_token` in its own message - this may be printed on failure
-    and may reach a log (same "never log the real secret" discipline
-    `SERVICE_NOTIFY.yml`'s own `no_log: true` already enforces for the
-    identical call in the Ansible-driven tools).
+    """Either the Webex API call itself failed after every retry (a
+    network error, a non-200 response, an unreachable host), or
+    `load_room_id` below couldn't produce a usable room id -
+    `helper/dispatch.py`'s `_handle_sweep` treats both the same way
+    (record the error, still write the keyed `missed` audit record).
+    Never includes `bot_token` in its own message - this may be
+    printed on failure and may reach a log (same "never log the real
+    secret" discipline `SERVICE_NOTIFY.yml`'s own `no_log: true`
+    already enforces for the identical call in the Ansible-driven
+    tools).
     """
+
+
+def load_room_id(path: Path) -> str:
+    """Reads the NOT-secret `webex_room_id` from the plain, committed
+    `config/webex_notify.yml` (docs/adr/0016, superseding ADR-0015's
+    original "both fields behind the vault" shape) - a room id grants
+    no capability on its own without the bot token, so it gets the
+    same `config/`-not-`authentication/` treatment
+    `config/tls_policy.json` already does: plain `yaml.safe_load`, no
+    `ansible-vault` call, hand-editable with an ordinary `git commit`.
+    """
+    try:
+        data: Any = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError) as exc:
+        raise WebexNotifyError(f"could not read {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise WebexNotifyError(f"{path}'s content is not a mapping")
+    room_id = data.get("webex_room_id")
+    if not isinstance(room_id, str) or not room_id or room_id == _PLACEHOLDER:
+        raise WebexNotifyError(f"{path} has no real webex_room_id set yet")
+    return room_id
 
 
 def send_missed_job_alert(

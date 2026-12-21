@@ -1,0 +1,10 @@
+# Non-secret (docs/adr/0015) - the Webex room this tool's missed-job
+# sweep posts into. Reuses the fleet's existing bot/room
+# (aws_prefix_update's/obj_fw_block's own SERVICE_NOTIFY.yml already
+# posts into the same one) - ask whoever owns that bot/room for the
+# room id, don't mint a new room for this tool. Edit in place and
+# commit the real value directly - no vault, no encryption, same
+# treatment config/tls_policy.json's own non-secret settings already
+# get. The bot TOKEN is the only actually-secret half of this and
+# stays vault-encrypted, in authentication/webex_notify.yml.
+webex_room_id: CHANGE-ME

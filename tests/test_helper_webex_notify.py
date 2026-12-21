@@ -3,6 +3,33 @@ import pytest
 from helper import webex_notify
 
 
+def test_load_room_id_reads_real_value(tmp_path):
+    path = tmp_path / "webex_notify.yml"
+    path.write_text("webex_room_id: real-room-id\n", encoding="utf-8")
+    assert webex_notify.load_room_id(path) == "real-room-id"
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [
+        "webex_room_id: CHANGE-ME\n",
+        "webex_room_id: ''\n",
+        "some_other_field: x\n",
+        "not even a mapping\n- a\n- list\n",
+    ],
+)
+def test_load_room_id_rejects_placeholder_or_missing_value(tmp_path, contents):
+    path = tmp_path / "webex_notify.yml"
+    path.write_text(contents, encoding="utf-8")
+    with pytest.raises(webex_notify.WebexNotifyError):
+        webex_notify.load_room_id(path)
+
+
+def test_load_room_id_raises_when_file_missing(tmp_path):
+    with pytest.raises(webex_notify.WebexNotifyError):
+        webex_notify.load_room_id(tmp_path / "does-not-exist.yml")
+
+
 class _FakeResponse:
     def __init__(self, status_code):
         self.status_code = status_code
