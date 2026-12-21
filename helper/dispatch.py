@@ -18,16 +18,22 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple, cast
 
 import requests
 
-from jobstore import audit_log, claims, store
+from jobstore import audit_log, claims, store, watermark
 from schema.models import JobRequest
 from scheduling import calendar as sched_calendar
 from scheduling import units as sched_units
 
-from helper import cc_registry, netbox_registry, tls_policy, vault_credential
+from helper import (
+    cc_registry,
+    netbox_registry,
+    tls_policy,
+    vault_credential,
+    webex_notify,
+)
 from helper.cc_client import (
     CatalystCenterAuthRejected,
     CatalystCenterClient,
@@ -35,6 +41,8 @@ from helper.cc_client import (
     TargetResolutionRejected,
 )
 from helper.cc_registry import CatalystCenterInstance
+from helper.vault_credential import CredentialDecryptError
+from helper.webex_notify import WebexNotifyError
 
 ALLOWED_VERBS = (
     "list-catalyst-centers",
@@ -45,14 +53,21 @@ ALLOWED_VERBS = (
     "fire",
     "status",
     "refresh-registry",
+    "sweep",
 )
 
 # ADR-0002's late-start tolerance, applied here at fire time via
-# resolve_occurrence. Provisional - ADR-0003's own Consequences flags the
-# real sweep cadence/grace-period as still open, pending a real
-# executor's typical deploy+poll duration. Revisit then, not guessed
-# tighter or looser here without that data.
+# resolve_occurrence.
 FIRE_TOLERANCE = timedelta(minutes=5)
+
+# docs/adr/0015 - the missed-job sweep's own grace period: an expected
+# occurrence isn't treated as missed until this long past it, derived
+# from FIRE_TOLERANCE above (not guessed) - an occurrence can
+# legitimately still fire up to FIRE_TOLERANCE late, so the sweep must
+# wait at least that long, plus a buffer for the sweep's own 5-minute
+# cadence (deploy/systemd/catalyst-job-missed-sweep.timer) to actually
+# observe the outcome before alerting on it.
+SWEEP_GRACE_PERIOD = FIRE_TOLERANCE + timedelta(minutes=5)
 
 # docs/adr/0013 - polling cadence/budget for a deploy to reach a
 # terminal state. The one real deploy this is built from completed in
@@ -148,6 +163,13 @@ class HelperContext:
     cc_credentials_path: Optional[Path] = None
     tls_policy_path: Optional[Path] = None
     ansible_vault_bin: str = "ansible-vault"
+    # docs/adr/0015 - "sweep" only; None for every other verb, same
+    # lazy/verb-gated shape as cc_credentials_path above. The watermark
+    # lives in var/ (already shared/persisted across releases, doc 11
+    # §11.4's Capistrano-style "shared directories" pattern) next to
+    # jobs/claims/audit_log.jsonl - not a new persistence mechanism.
+    webex_notify_path: Optional[Path] = None
+    sweep_watermark_path: Optional[Path] = None
 
 
 def dispatch(
@@ -548,6 +570,178 @@ def _handle_refresh_registry(
     }
 
 
+def _last_event_timestamp(
+    ctx: HelperContext, job_id: str, action: str
+) -> Optional[datetime]:
+    matches = [
+        event
+        for event in audit_log.events_for_job(ctx.audit_log_path, job_id)
+        if event.get("action") == action
+    ]
+    if not matches:
+        return None
+    return datetime.fromisoformat(matches[-1]["timestamp"].replace("Z", "+00:00"))
+
+
+def _sweep_one_job(
+    job_id: str,
+    *,
+    ctx: HelperContext,
+    window_start: datetime,
+    window_end_ceiling: datetime,
+    webex_credential: List[Optional[Tuple[str, str]]],
+    alerted: List[Dict[str, str]],
+    errors: List[Dict[str, str]],
+) -> None:
+    """One job's own slice of `_handle_sweep` below - split out so the
+    caller can wrap it in one `try`/`except` per job (a corrupt job
+    file or an unparseable audit timestamp must not take down every
+    OTHER job's own check this same tick). `webex_credential` is a
+    single-slot, list-boxed cache (`[None]` until the first alert this
+    tick needs it) shared across every job in one sweep run - the
+    credential is the same for all of them, decrypted at most once.
+    """
+    request = store.load_job(ctx.jobs_dir, job_id)
+    if request is None:
+        return  # raced with a delete between list() and load() - skip, not fatal
+
+    # docs/adr/0015 - a job can never have missed an occurrence that
+    # fell before it was even armed. Without this clamp, a job armed
+    # at 02:01 with a daily 02:00 cadence and no explicit start_date
+    # would see today's 02:00 as "expected" on its very next sweep
+    # tick and alert on an occurrence that could never have fired.
+    armed_at = _last_event_timestamp(ctx, job_id, audit_log.ACTION_ARMED)
+    if armed_at is None:
+        raise HelperError(f"job {job_id!r} has no armed event in its audit log")
+    job_window_start = max(window_start, armed_at)
+
+    status = store.job_status(ctx.audit_log_path, job_id)
+    window_end = window_end_ceiling
+    if status == "stopped":
+        # docs/adr/0015 Decision item 2 - clamp to the job's own stop
+        # time, or every occurrence after a stop would wrongly alert
+        # (stop does not disable the generated timer unit, _handle_stop's
+        # own known gap above).
+        stopped_at = _last_event_timestamp(ctx, job_id, audit_log.ACTION_STOPPED)
+        if stopped_at is not None:
+            window_end = min(window_end, stopped_at)
+    elif status == "expired":
+        expired_at = _last_event_timestamp(ctx, job_id, audit_log.ACTION_EXPIRED)
+        if expired_at is not None:
+            window_end = min(window_end, expired_at)
+
+    if job_window_start >= window_end:
+        return
+
+    expected = sched_calendar.expected_occurrences(
+        request.recurrence, job_window_start, window_end
+    )
+    already_handled = audit_log.occurrence_times_with_outcome(
+        ctx.audit_log_path, job_id
+    )
+    for occurrence in expected:
+        occurrence_key = sched_calendar.occurrence_key(occurrence)
+        if occurrence_key in already_handled:
+            continue
+
+        try:
+            if webex_credential[0] is None:
+                if ctx.vault_pass_path is None or ctx.webex_notify_path is None:
+                    raise HelperError(
+                        "sweep is not configured - "
+                        "vault_pass_path/webex_notify_path not set"
+                    )
+                webex_credential[0] = vault_credential.decrypt_webex_credential(
+                    ctx.vault_pass_path,
+                    ctx.webex_notify_path,
+                    ansible_vault_bin=ctx.ansible_vault_bin,
+                )
+            # webex_credential[0] is set unconditionally just above;
+            # mypy can't narrow through a list subscript on its own.
+            bot_token, room_id = cast(Tuple[str, str], webex_credential[0])
+            webex_notify.send_missed_job_alert(
+                bot_token,
+                room_id,
+                job_id=job_id,
+                occurrence_time=occurrence_key,
+                requester=request.requester,
+            )
+        except (CredentialDecryptError, WebexNotifyError, HelperError) as exc:
+            # Alert failed - still write the keyed `missed` record below
+            # regardless (dedup must hold even when Webex itself is
+            # down; see ADR-0015 Decision item 4 - this tool never
+            # retries a failed notification).
+            errors.append(
+                {
+                    "job_id": job_id,
+                    "occurrence_time": occurrence_key,
+                    "detail": str(exc),
+                }
+            )
+
+        audit_log.append_event(
+            ctx.audit_log_path,
+            action=audit_log.ACTION_MISSED,
+            job_id=job_id,
+            requester=request.requester,
+            occurrence_time=occurrence_key,
+        )
+        alerted.append({"job_id": job_id, "occurrence_time": occurrence_key})
+
+
+def _handle_sweep(
+    args: Dict[str, Any], *, sudo_user: str, ctx: HelperContext, now: Optional[datetime]
+) -> Dict[str, Any]:
+    """docs/adr/0015 - the missed-job sweep. Runs as `gnoc-service`, on
+    its own 5-minute systemd timer (deploy/systemd/
+    catalyst-job-missed-sweep.timer), never via `arm`/`stop`'s sudo
+    path. For every still-relevant job, finds any expected occurrence
+    (per `scheduling.calendar.expected_occurrences`) with NO matching
+    audit outcome at all, alerts exactly once via Webex, and writes its
+    own KEYED `missed` record (`occurrence_time` set, unlike the
+    late-start guard's own reactive write in `_handle_fire` above) so
+    the same gap is never re-alerted on a later tick.
+
+    Deliberately never raises HelperError for a single job's own
+    detection/decrypt/Webex failure - one bad job or one Webex outage
+    must not stop the sweep from checking every OTHER job this same
+    tick (`errors` in the returned summary surfaces it instead, same
+    "never a silent skip" discipline as every other verb here, just
+    without failing the whole invocation over one occurrence).
+    """
+    moment = now if now is not None else datetime.now(timezone.utc)
+    window_end_ceiling = moment - SWEEP_GRACE_PERIOD
+    watermark_path = ctx.sweep_watermark_path
+    if watermark_path is None:
+        raise HelperError("sweep is not configured - no watermark path set")
+    window_start = watermark.load_watermark(watermark_path, now=moment)
+
+    alerted: List[Dict[str, str]] = []
+    errors: List[Dict[str, str]] = []
+    webex_credential: List[Optional[Tuple[str, str]]] = [None]
+
+    for job_id in store.load_all_job_ids(ctx.jobs_dir):
+        try:
+            _sweep_one_job(
+                job_id,
+                ctx=ctx,
+                window_start=window_start,
+                window_end_ceiling=window_end_ceiling,
+                webex_credential=webex_credential,
+                alerted=alerted,
+                errors=errors,
+            )
+        except (ValueError, HelperError) as exc:
+            # A corrupt job file (pydantic's own ValidationError IS a
+            # ValueError), an unparseable audit timestamp, or a missing
+            # armed event for this one job - never let it take down
+            # every OTHER job's own check this same tick.
+            errors.append({"job_id": job_id, "occurrence_time": "", "detail": str(exc)})
+
+    watermark.save_watermark(watermark_path, window_end_ceiling)
+    return {"status": "swept", "alerted": alerted, "errors": errors}
+
+
 _HANDLERS = {
     "arm": _handle_arm,
     "stop": _handle_stop,
@@ -556,5 +750,6 @@ _HANDLERS = {
     "list-templates": _handle_list_templates,
     "preview": _handle_preview,
     "refresh-registry": _handle_refresh_registry,
+    "sweep": _handle_sweep,
     "status": _handle_status,
 }

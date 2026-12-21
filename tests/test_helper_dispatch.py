@@ -4,11 +4,18 @@ from pathlib import Path
 
 import pytest
 
-from helper import netbox_registry
+from helper import netbox_registry, vault_credential, webex_notify
 from helper.cc_client import CatalystCenterAuthRejected
 from helper.cc_registry import CatalystCenterInstance
-from helper.dispatch import ALLOWED_VERBS, HelperContext, HelperError, dispatch
-from jobstore import audit_log
+from helper.dispatch import (
+    ALLOWED_VERBS,
+    SWEEP_GRACE_PERIOD,
+    HelperContext,
+    HelperError,
+    dispatch,
+)
+from jobstore import audit_log, watermark
+from schema.models import JobRequest
 from scheduling.calendar import occurrence_key
 
 FAKE_INSTANCE = CatalystCenterInstance(
@@ -92,6 +99,9 @@ def ctx(tmp_path):
         cc_client=FakeCCClient(),
         registry={"dc-east": FAKE_INSTANCE},
         registry_path=tmp_path / "config" / "catalyst_centers.json",
+        vault_pass_path=tmp_path / ".vault_pass",
+        webex_notify_path=tmp_path / "authentication" / "webex_notify.yml",
+        sweep_watermark_path=tmp_path / "var" / "sweep_watermark.json",
     )
 
 
@@ -123,7 +133,7 @@ def test_empty_sudo_user_rejected(ctx):
         dispatch("list-catalyst-centers", {}, sudo_user="", ctx=ctx)
 
 
-def test_allowed_verbs_matches_adr_0006():
+def test_allowed_verbs_matches_adr_0006_and_0015():
     assert set(ALLOWED_VERBS) == {
         "list-catalyst-centers",
         "list-templates",
@@ -133,6 +143,7 @@ def test_allowed_verbs_matches_adr_0006():
         "fire",
         "status",
         "refresh-registry",
+        "sweep",
     }
 
 
@@ -727,3 +738,256 @@ def test_refresh_registry_raises_on_fetch_failure_and_writes_nothing(
     assert existing_path.read_text(encoding="utf-8") == (
         '{"dc-east": {"base_url": "https://old.example.com"}}'
     )
+
+
+# --- sweep (docs/adr/0015) ---------------------------------------------------
+
+
+def _daily_job_request(**overrides):
+    base = dict(
+        catalyst_center="dc-east",
+        template_id="vlan-prune-v3",
+        recurrence={"frequency": "daily", "time": "02:00", "timezone": "UTC"},
+        justification="nightly prune",
+        requester="alice",
+    )
+    base.update(overrides)
+    return JobRequest.model_validate(base)
+
+
+def _create_job(ctx, job_id, *, armed_at="2025-12-01T00:00:00Z", **overrides):
+    """Writes the job file + its own `armed` audit event directly
+    (bypassing `store.create_job`'s own `_utc_now_iso()` stamp) so
+    tests can control the job's armed time independently of real
+    wall-clock "now" - docs/adr/0015's armed-time clamp
+    (`_handle_sweep`'s own `_last_event_timestamp` call) is exactly
+    what every test below that passes a non-default `armed_at`
+    exercises.
+    """
+    request = _daily_job_request(**overrides)
+    ctx.jobs_dir.mkdir(parents=True, exist_ok=True)
+    (ctx.jobs_dir / f"{job_id}.json").write_text(
+        request.model_dump_json(), encoding="utf-8"
+    )
+    audit_log.append_event(
+        ctx.audit_log_path,
+        action=audit_log.ACTION_ARMED,
+        job_id=job_id,
+        requester=request.requester,
+        timestamp=armed_at,
+    )
+    return request
+
+
+@pytest.fixture(autouse=True)
+def _fake_webex(monkeypatch):
+    monkeypatch.setattr(
+        vault_credential,
+        "decrypt_webex_credential",
+        lambda *a, **k: ("fake-token", "fake-room"),
+    )
+    sent = []
+    monkeypatch.setattr(
+        webex_notify,
+        "send_missed_job_alert",
+        lambda *a, job_id, occurrence_time, requester: sent.append(
+            (job_id, occurrence_time, requester)
+        ),
+    )
+    return sent
+
+
+def test_sweep_first_run_never_backfills_and_sets_watermark(ctx, _fake_webex):
+    _create_job(ctx, "cj-aaa")
+    now = datetime(2026, 1, 2, 3, 0, 0, tzinfo=timezone.utc)
+    result = dispatch("sweep", {}, sudo_user="gnoc-service", ctx=ctx, now=now)
+    assert result == {"status": "swept", "alerted": [], "errors": []}
+    assert _fake_webex == []
+    loaded = watermark.load_watermark(
+        ctx.sweep_watermark_path, now=datetime(1970, 1, 1, tzinfo=timezone.utc)
+    )
+    assert loaded == now - SWEEP_GRACE_PERIOD
+
+
+def test_sweep_detects_missed_occurrence_and_alerts_once(ctx, _fake_webex):
+    _create_job(ctx, "cj-aaa")
+    watermark.save_watermark(
+        ctx.sweep_watermark_path, datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    )
+    now = datetime(
+        2026, 1, 1, 3, 0, 0, tzinfo=timezone.utc
+    )  # grace already passed 02:00
+    result = dispatch("sweep", {}, sudo_user="gnoc-service", ctx=ctx, now=now)
+    assert result["alerted"] == [
+        {"job_id": "cj-aaa", "occurrence_time": "2026-01-01T02:00:00Z"}
+    ]
+    assert result["errors"] == []
+    assert _fake_webex == [("cj-aaa", "2026-01-01T02:00:00Z", "alice")]
+    assert audit_log.has_event(
+        ctx.audit_log_path, "cj-aaa", "missed", "2026-01-01T02:00:00Z"
+    )
+
+
+def test_sweep_does_not_realert_on_a_later_tick(ctx, _fake_webex):
+    _create_job(ctx, "cj-aaa")
+    watermark.save_watermark(
+        ctx.sweep_watermark_path, datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    )
+    first_now = datetime(2026, 1, 1, 3, 0, 0, tzinfo=timezone.utc)
+    dispatch("sweep", {}, sudo_user="gnoc-service", ctx=ctx, now=first_now)
+    assert len(_fake_webex) == 1
+
+    second_now = first_now + timedelta(minutes=5)
+    dispatch("sweep", {}, sudo_user="gnoc-service", ctx=ctx, now=second_now)
+    assert len(_fake_webex) == 1  # same occurrence never re-alerted
+
+
+def test_sweep_skips_occurrence_with_an_existing_outcome(ctx, _fake_webex):
+    _create_job(ctx, "cj-aaa")
+    audit_log.append_event(
+        ctx.audit_log_path,
+        action=audit_log.ACTION_FIRED,
+        job_id="cj-aaa",
+        requester="alice",
+        occurrence_time="2026-01-01T02:00:00Z",
+    )
+    watermark.save_watermark(
+        ctx.sweep_watermark_path, datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    )
+    now = datetime(2026, 1, 1, 3, 0, 0, tzinfo=timezone.utc)
+    result = dispatch("sweep", {}, sudo_user="gnoc-service", ctx=ctx, now=now)
+    assert result["alerted"] == []
+    assert _fake_webex == []
+
+
+def test_sweep_respects_the_grace_period(ctx, _fake_webex):
+    _create_job(ctx, "cj-aaa")
+    watermark.save_watermark(
+        ctx.sweep_watermark_path, datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    )
+    # Only 1 minute past the 02:00 occurrence - well inside SWEEP_GRACE_PERIOD,
+    # not missed yet.
+    now = datetime(2026, 1, 1, 2, 1, 0, tzinfo=timezone.utc)
+    result = dispatch("sweep", {}, sudo_user="gnoc-service", ctx=ctx, now=now)
+    assert result["alerted"] == []
+    assert _fake_webex == []
+
+
+def test_sweep_clamps_to_the_jobs_own_stop_time(ctx, _fake_webex):
+    _create_job(ctx, "cj-aaa")
+    audit_log.append_event(
+        ctx.audit_log_path,
+        action=audit_log.ACTION_STOPPED,
+        job_id="cj-aaa",
+        requester="alice",
+        stopped_by="alice",
+        timestamp="2026-01-01T01:00:00Z",  # before the 02:00 occurrence
+    )
+    watermark.save_watermark(
+        ctx.sweep_watermark_path, datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    )
+    now = datetime(2026, 1, 1, 3, 0, 0, tzinfo=timezone.utc)
+    result = dispatch("sweep", {}, sudo_user="gnoc-service", ctx=ctx, now=now)
+    assert result["alerted"] == []
+    assert _fake_webex == []
+
+
+def test_sweep_records_errors_and_still_dedupes_when_webex_fails(ctx, monkeypatch):
+    _create_job(ctx, "cj-aaa")
+    monkeypatch.setattr(
+        vault_credential,
+        "decrypt_webex_credential",
+        lambda *a, **k: ("fake-token", "fake-room"),
+    )
+
+    def _raise(*args, **kwargs):
+        raise webex_notify.WebexNotifyError("webex is down")
+
+    monkeypatch.setattr(webex_notify, "send_missed_job_alert", _raise)
+    watermark.save_watermark(
+        ctx.sweep_watermark_path, datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    )
+    now = datetime(2026, 1, 1, 3, 0, 0, tzinfo=timezone.utc)
+    result = dispatch("sweep", {}, sudo_user="gnoc-service", ctx=ctx, now=now)
+    assert len(result["errors"]) == 1
+    assert result["errors"][0]["job_id"] == "cj-aaa"
+    # The keyed `missed` record is still written even though the alert
+    # itself failed - dedup must hold regardless of Webex's own uptime.
+    assert audit_log.has_event(
+        ctx.audit_log_path, "cj-aaa", "missed", "2026-01-01T02:00:00Z"
+    )
+
+
+def test_sweep_raises_when_watermark_path_not_configured(ctx):
+    ctx.sweep_watermark_path = None
+    with pytest.raises(HelperError, match="watermark"):
+        dispatch("sweep", {}, sudo_user="gnoc-service", ctx=ctx)
+
+
+def test_sweep_never_alerts_on_an_occurrence_from_before_the_job_was_armed(
+    ctx, _fake_webex
+):
+    # Armed at 02:01 on 2026-01-01 - AFTER that day's 02:00 occurrence
+    # already passed. That occurrence could never have fired; the
+    # sweep must never treat it as missed regardless of how far back
+    # the watermark itself reaches.
+    _create_job(ctx, "cj-aaa", armed_at="2026-01-01T02:01:00Z")
+    watermark.save_watermark(
+        ctx.sweep_watermark_path, datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    )
+    now = datetime(2026, 1, 1, 3, 0, 0, tzinfo=timezone.utc)
+    result = dispatch("sweep", {}, sudo_user="gnoc-service", ctx=ctx, now=now)
+    assert result["alerted"] == []
+    assert result["errors"] == []
+    assert _fake_webex == []
+
+
+def test_sweep_alerts_on_the_next_occurrence_after_being_armed_late(ctx, _fake_webex):
+    # Armed at 02:01 on 2026-01-01 - the NEXT day's 02:00 occurrence
+    # (2026-01-02) is after the job existed and is fair game.
+    _create_job(ctx, "cj-aaa", armed_at="2026-01-01T02:01:00Z")
+    watermark.save_watermark(
+        ctx.sweep_watermark_path, datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    )
+    now = datetime(2026, 1, 2, 3, 0, 0, tzinfo=timezone.utc)
+    result = dispatch("sweep", {}, sudo_user="gnoc-service", ctx=ctx, now=now)
+    assert result["alerted"] == [
+        {"job_id": "cj-aaa", "occurrence_time": "2026-01-02T02:00:00Z"}
+    ]
+    assert _fake_webex == [("cj-aaa", "2026-01-02T02:00:00Z", "alice")]
+
+
+def test_sweep_one_corrupt_job_does_not_stop_the_others(ctx, _fake_webex):
+    _create_job(ctx, "cj-good")
+    ctx.jobs_dir.mkdir(parents=True, exist_ok=True)
+    (ctx.jobs_dir / "cj-bad.json").write_text("not valid json at all", encoding="utf-8")
+    watermark.save_watermark(
+        ctx.sweep_watermark_path, datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    )
+    now = datetime(2026, 1, 1, 3, 0, 0, tzinfo=timezone.utc)
+    result = dispatch("sweep", {}, sudo_user="gnoc-service", ctx=ctx, now=now)
+    assert result["alerted"] == [
+        {"job_id": "cj-good", "occurrence_time": "2026-01-01T02:00:00Z"}
+    ]
+    assert len(result["errors"]) == 1
+    assert result["errors"][0]["job_id"] == "cj-bad"
+
+
+def test_sweep_records_error_for_a_job_missing_its_own_armed_event(ctx, _fake_webex):
+    request = _daily_job_request()
+    ctx.jobs_dir.mkdir(parents=True, exist_ok=True)
+    (ctx.jobs_dir / "cj-aaa.json").write_text(
+        request.model_dump_json(), encoding="utf-8"
+    )
+    # No `armed` event written at all - anomalous, but must not crash
+    # the whole tick (same discipline as the corrupt-job-file case).
+    watermark.save_watermark(
+        ctx.sweep_watermark_path, datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    )
+    now = datetime(2026, 1, 1, 3, 0, 0, tzinfo=timezone.utc)
+    result = dispatch("sweep", {}, sudo_user="gnoc-service", ctx=ctx, now=now)
+    assert result["alerted"] == []
+    assert _fake_webex == []
+    assert len(result["errors"]) == 1
+    assert result["errors"][0]["job_id"] == "cj-aaa"
+    assert "no armed event" in result["errors"][0]["detail"]

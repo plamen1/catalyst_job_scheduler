@@ -417,7 +417,7 @@ sudo -u "$OPERATOR" sudo -n /usr/bin/systemd-creds decrypt --name=vault_pass /et
 ls -ld /etc/catalyst-center-automation-svc   # confirm no "other" bits remain (0700)
 ```
 
-**3. Create the two secret files** — whole-file `ansible-vault`-
+**3. Create the three secret files** — whole-file `ansible-vault`-
    encrypted against the vault-pass step 2 just created, same pattern
    every sibling tool uses, just with this tool's own key instead of a
    shared one. Run this as root (same account as step 2) — `ansible-
@@ -450,8 +450,18 @@ $EDITOR authentication/netbox_auth.yml
 ansible-vault encrypt --vault-password-file bin/catalyst-job-vault-pass-script \
     authentication/netbox_auth.yml
 
-git add config/catalyst_center_credentials.yml authentication/netbox_auth.yml
-git commit -m "Real Catalyst Center credential + NetBox read token (encrypted)"
+# authentication/webex_notify.yml (docs/adr/0015, M5) - reuses the
+# fleet's EXISTING Webex bot/room (the same one aws_prefix_update's/
+# obj_fw_block's own SERVICE_NOTIFY.yml already posts into) - ask
+# whoever owns that bot/room for the token/room id, don't mint a new
+# bot for this tool. See authentication/webex_notify.example.yml:
+cp authentication/webex_notify.example.yml authentication/webex_notify.yml
+$EDITOR authentication/webex_notify.yml
+ansible-vault encrypt --vault-password-file bin/catalyst-job-vault-pass-script \
+    authentication/webex_notify.yml
+
+git add config/catalyst_center_credentials.yml authentication/netbox_auth.yml authentication/webex_notify.yml
+git commit -m "Real Catalyst Center credential + NetBox read token + Webex notify bot/room (encrypted)"
 git push origin main
 git tag v0.1.0 && git push origin v0.1.0   # check `git tag -l` first - don't recut a version that already exists
 ```
@@ -503,6 +513,9 @@ sudo -u gnoc-service cat "$LIVE/config/catalyst_center_credentials.yml" >/dev/nu
 sudo -u netauto-svc cat "$LIVE/authentication/netbox_auth.yml" >/dev/null \
   && echo "confirmed: netauto-svc can read the NetBox token file" \
   || echo "netauto-svc still can't read it - check deploy.sh's narrowing step ran"
+sudo -u gnoc-service cat "$LIVE/authentication/webex_notify.yml" >/dev/null \
+  && echo "confirmed: gnoc-service can read the Webex notify file (docs/adr/0015 - the sweep decrypts this itself)" \
+  || echo "gnoc-service still can't read it - check deploy.sh's narrowing step ran"
 
 OPERATOR=nedplame2   # <- replace with a real netauto-operators member on this host
 sudo -u "$OPERATOR" cat "$LIVE/config/catalyst_center_credentials.yml" 2>/dev/null \
@@ -655,6 +668,39 @@ git tag v0.1.3 && git push origin v0.1.3   # v0.1.1/v0.1.2 already cut 2026-12-1
 sudo CATALYST_JOB_SCHEDULER_REPO_URL=<url> ./scripts/deploy.sh v0.1.3
 ```
 
+**7. Install the missed-job sweep's own timer (docs/adr/0015, M5)** —
+   needs step 3's `authentication/webex_notify.yml` to already exist
+   and be readable by `gnoc-service` (step 4a above) before its first
+   tick does anything useful; a missing/unreadable credential file
+   just shows up as `errors` in its own output (`_handle_sweep` never
+   crashes over it), not a hard prerequisite, but there is nothing for
+   it to usefully alert on without it:
+
+```bash
+sudo cp deploy/systemd/catalyst-job-missed-sweep.service deploy/systemd/catalyst-job-missed-sweep.timer \
+    /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now catalyst-job-missed-sweep.timer
+```
+
+   **Verify through the real path, not a hand-run `ansible-vault
+   view` as root** (that would prove the ciphertext is decryptable,
+   not that `gnoc-service`'s own unit can actually do it end to end —
+   the whole point of the sealed-vault-pass/`LoadCredentialEncrypted=`
+   chain, docs/adr/0014, is that root's own easy path and
+   `gnoc-service`'s real path are NOT the same thing):
+
+```bash
+sudo systemctl start catalyst-job-missed-sweep.service   # runs one tick immediately, same ExecStart= the timer uses
+sudo journalctl -u catalyst-job-missed-sweep.service -n 20 --no-pager
+# Expect a clean oneshot exit (status=0/SUCCESS) and no
+# "CredentialDecryptError"/"WebexNotifyError" text in the log - on an
+# otherwise-idle host with no missed occurrences yet, that's the
+# entire observable result (no Webex message, no new `missed` audit
+# line) - this confirms the UNIT itself runs end to end, not that a
+# real alert has ever actually fired.
+```
+
 `deploy/sudoers.d/gnoc-service` no longer exists (`docs/adr/0008`) —
 `fire` runs directly as `gnoc-service`, never through `sudo`, so there
 is nothing for a sudoers grant to authorize. `refresh-registry`
@@ -690,6 +736,17 @@ against the real VM until a deploy actually completes there.
 `ansible-vault` availability, whether `sudo` from inside a systemd
 unit needs `requiretty` disabled, and the sudoers grant itself remain
 unverified until that's resolved and a deploy actually completes.
+
+**M5 (the missed-job sweep + Webex notifier, docs/adr/0015) is real
+code with a passing test suite, but has never run on a real host at
+all** — step 7 above is untested against the real VM, same caveat the
+rest of this section already carries for the base tool. In particular:
+whether a bare `ansible-vault view` (no collection, no connection
+plugin) genuinely needs no `PATH`/`WorkingDirectory` beyond what the
+fire-time unit already relies on (see
+`deploy/systemd/catalyst-job-missed-sweep.service`'s own comment) is
+reasoned from the fire unit's own proven mechanism, not independently
+confirmed for this specific call.
 
 ## Inputs
 
@@ -775,18 +832,48 @@ each occurrence writes its own `fired`/`missed`/`completed`/
 `credential_invalid` keyed by `(job_id, occurrence_time)` — the
 recurring job's own systemd unit stays installed between occurrences,
 so this log remains the source of truth for "what happened, and when."
-Not yet forwarded anywhere (M5, syslog forwarding, not built).
+
+**`missed` now has two independent writers (docs/adr/0015, M5)**: the
+original late-start guard inside `fire` (`_handle_fire`, ADR-0002) —
+reactive, fires in-band when an occurrence runs too late to honor, and
+writes an UNKEYED record (no `occurrence_time` — `resolve_occurrence`
+already returned `None`, so there is no occurrence to key against) —
+and the new missed-job sweep (`_handle_sweep`, its own systemd timer,
+`gnoc-service`) — proactive, catches an occurrence that never fired at
+all (the VM was down, the timer unit itself was never installed, etc.)
+and writes a KEYED record (`occurrence_time` set). Only the sweep's
+own write ever triggers a Webex alert; the guard's write never did and
+still doesn't. Forwarded to syslog as of this change — see below.
 
 ## Syslog forwarding
 
-TODO (M5, not built) — see [doc 13](https://github.com/plamen1/automation-design/blob/main/docs/13-syslog-audit-forwarding.md)
-for the fixed schema every project follows (RFC 5424 over UDP,
-`send_syslog.py` copied as-is). Unlike every Ansible-wrapped tool here,
-this will be called directly from Python (`var/audit_log.jsonl`'s own
-writer, `jobstore/audit_log.py`), not via an Ansible task — there is no
-task to wire it into. Document the real `syslog_host`/`syslog_port`/
-`reporting_host` values here once M5 exists — never commit real
-values.
+**Built (M5)**, real, but only once an operator configures it —
+`jobstore/audit_log.py`'s `forward_to_syslog()` is called inline from
+`append_event()` itself (not via an Ansible task — there is none to
+wire it into), with the EXACT line just written piped to a vendored
+copy of [doc 13](https://github.com/plamen1/automation-design/blob/main/docs/13-syslog-audit-forwarding.md)'s
+`send_syslog.py` (`scripts/send_syslog.py`, copied as-is) — never
+re-serialized, so the local file and the syslog copy can never
+independently drift.
+
+**It is a no-op until `SYSLOG_HOST`/`REPORTING_HOST` are both set in
+the calling process's own environment** (`SYSLOG_PORT` defaults to
+`514`) — no deployment has configured this yet, and **no unit file in
+this repo sets them**: not the fire-time unit
+(`scheduling/units.py`), not `catalyst-job-registry-refresh.service`,
+not `catalyst-job-missed-sweep.service`. Document the real
+`SYSLOG_HOST`/`SYSLOG_PORT`/`REPORTING_HOST` values here and add
+`Environment=` lines to whichever unit(s) should actually forward,
+once a real collector exists — never commit real values.
+
+**`arm`/`stop` cannot reach a syslog collector at all, by construction,
+even once the above is configured** — they run through the
+`netauto-svc` sudo-mediated path (`docs/adr/0008`), and that sudoers
+grant has no `SETENV` (deliberately — doc 14 §14.4), so `SYSLOG_HOST`/
+`REPORTING_HOST` set in an interactive operator's own shell never
+reach the root-owned launcher at all. Only `fire`'s/`refresh-registry`'s/
+`sweep`'s own systemd units (which set `Environment=` directly in the
+unit file, not inherited from any shell) can ever actually forward.
 
 ## Repository layout
 
@@ -794,11 +881,17 @@ values.
 schema/            JobRequest (schema/models.py), schema.json export
 scheduling/        Recurrence -> OnCalendar= rendering, occurrence math,
                     job-id generation, the two fixed unit-file templates
-jobstore/          audit_log.py, claims.py (the atomic (job_id,
-                    occurrence_time) mutex), store.py
+jobstore/          audit_log.py (now also forwards to syslog inline,
+                    M5), claims.py (the atomic (job_id,
+                    occurrence_time) mutex), store.py, watermark.py
+                    (the sweep's own "swept up to" marker, M5)
 helper/            This tool's helper (docs/adr/0003/0006/0007/0008/0009) -
-                    dispatch.py (fixed verb allowlist), vault_credential.py
-                    (sole ansible-vault decrypt site), tls_policy.py
+                    dispatch.py (fixed verb allowlist, now including
+                    `sweep` - M5), vault_credential.py
+                    (sole ansible-vault decrypt site - also decrypts
+                    authentication/webex_notify.yml now, M5),
+                    webex_notify.py (the sweep's one Webex POST, M5),
+                    tls_policy.py
                     (fixed CA bundle/verify toggle), cc_registry.py
                     (the non-secret instance registry), netbox_registry.py
                     (refresh-registry's own ansible-inventory call,
@@ -810,7 +903,8 @@ helper/            This tool's helper (docs/adr/0003/0006/0007/0008/0009) -
                     deploy), cli.py - only
                     arm/stop actually need root now (ADR-0008);
                     refresh-registry needs root too, for an unrelated
-                    reason (ADR-0009)
+                    reason (ADR-0009); sweep needs no root/sudo at all
+                    (gnoc-service, same as fire - ADR-0015)
 config/            catalyst_centers.json (real, non-secret per-instance
                     registry - ships as {}, refreshed from NetBox by
                     refresh-registry), catalyst_centers.example.json,
@@ -821,7 +915,10 @@ config/            catalyst_centers.json (real, non-secret per-instance
                     tls_policy.example.json
 authentication/    netbox_auth.yml (real, ansible-vault-encrypted NetBox
                     read-only token - does not exist until created,
-                    ADR-0009), netbox_auth.example.yml
+                    ADR-0009), netbox_auth.example.yml, webex_notify.yml
+                    (real, ansible-vault-encrypted Webex bot token +
+                    plain room id - does not exist until created,
+                    ADR-0015), webex_notify.example.yml
 inventories/       production/netbox_catalyst_centers.yml - the real
                     netbox.netbox.nb_inventory plugin config
                     refresh-registry runs as-is (ADR-0009)
@@ -834,13 +931,17 @@ bin/               catalyst-job-helper, catalyst-job-netauto-entrypoint -
                     netauto's own entry_point actually invoke
 deploy/
   sudoers.d/        netauto-svc only (arm/stop) - gnoc-service/
-                    refresh-registry need no sudoers grant at all
-                    (ADR-0008/0009)
+                    refresh-registry/sweep need no sudoers grant at all
+                    (ADR-0008/0009/0015)
   systemd/          catalyst-job-registry-refresh.{service,timer} -
-                    refresh-registry's own daily root-run timer (ADR-0009)
-tests/             pytest unit tests for every module above
+                    refresh-registry's own daily root-run timer (ADR-0009);
+                    catalyst-job-missed-sweep.{service,timer} - the
+                    sweep's own 5-minute gnoc-service-run timer (ADR-0015)
+tests/             pytest unit tests for every module above, plus a
+                    vendored-as-is test_send_syslog.py (doc 13, M5)
 scripts/           setup-python-env.sh, deploy.sh, rollback.sh,
-                    provision-accounts.sh
+                    provision-accounts.sh, send_syslog.py (doc 13's
+                    RFC 5424/UDP forwarder, vendored as-is, M5)
 requirements.yml    Galaxy collections (netbox.netbox only, ADR-0009 -
                     the one Ansible dependency this tool has)
 docs/
@@ -865,6 +966,8 @@ docs/
 - [docs/adr/0011-template-tag-required-single-device-hardcode.md](docs/adr/0011-template-tag-required-single-device-hardcode.md)
 - [docs/adr/0012-dedicated-vault-pass-not-shared.md](docs/adr/0012-dedicated-vault-pass-not-shared.md)
 - [docs/adr/0013-deploy-post-and-poll-real-shape.md](docs/adr/0013-deploy-post-and-poll-real-shape.md)
+- [docs/adr/0014-sealed-vault-pass-systemd-creds-vault-openbao-fork-point.md](docs/adr/0014-sealed-vault-pass-systemd-creds-vault-openbao-fork-point.md)
+- [docs/adr/0015-missed-job-sweep-and-webex-only-notifier.md](docs/adr/0015-missed-job-sweep-and-webex-only-notifier.md)
 - [docs/ROADMAP.md](docs/ROADMAP.md) — maturity tracked against
   [doc 10](https://github.com/plamen1/automation-design/blob/main/docs/10-implementation-roadmap.md)'s
   T1–T5 checkboxes.

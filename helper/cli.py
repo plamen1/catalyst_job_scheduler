@@ -31,6 +31,7 @@ docs/ROADMAP.md's M3 entry):
   <helper> preview --request '{"catalyst_center": "...", "template_id": "..."}'
   <helper> arm --request '{"catalyst_center": "...", ...}'   (full JobRequest, minus requester) - via sudo
   <helper> refresh-registry            - root-run, own timer (docs/adr/0009), no sudo needed (already root)
+  <helper> sweep                       - gnoc-service's own 5-minute timer (docs/adr/0015), no sudo
 
 Not wired to a real, deployed path anywhere yet - no sudoers file, no
 real ansible-vault-encrypted credential file, no real Catalyst Center
@@ -52,7 +53,7 @@ from helper.cc_client import RequestsCatalystCenterClient
 from helper.dispatch import HelperContext, HelperError, dispatch
 
 _POSITIONAL_JOB_ID_VERBS = ("fire", "stop")
-_NO_ARGS_VERBS = ("list-catalyst-centers", "refresh-registry")
+_NO_ARGS_VERBS = ("list-catalyst-centers", "refresh-registry", "sweep")
 _STATUS_VERB = "status"
 
 
@@ -165,6 +166,16 @@ def build_context(verb: str, *, repo_root: Path, registry_path: Path) -> HelperC
             "CATALYST_JOB_TLS_POLICY", str(repo_root / "config" / "tls_policy.json")
         )
     )
+    # docs/adr/0015 - "sweep" only; resolved unconditionally like every
+    # other path default above (cheap, no file I/O at resolution time),
+    # not verb-gated here either.
+    webex_notify_path = Path(
+        os.environ.get(
+            "CATALYST_JOB_WEBEX_NOTIFY",
+            str(repo_root / "authentication" / "webex_notify.yml"),
+        )
+    )
+    sweep_watermark_path = repo_root / "var" / "sweep_watermark.json"
     ansible_vault_bin = os.environ.get(
         "CATALYST_JOB_ANSIBLE_VAULT_BIN", str(venv_bin / "ansible-vault")
     )
@@ -220,6 +231,8 @@ def build_context(verb: str, *, repo_root: Path, registry_path: Path) -> HelperC
         tls_policy_path=tls_policy_path,
         ansible_vault_bin=ansible_vault_bin,
         ansible_inventory_bin=ansible_inventory_bin,
+        webex_notify_path=webex_notify_path,
+        sweep_watermark_path=sweep_watermark_path,
     )
 
 
