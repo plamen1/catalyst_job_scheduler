@@ -7,4 +7,4 @@
 # treatment config/tls_policy.json's own non-secret settings already
 # get. The bot TOKEN is the only actually-secret half of this and
 # stays vault-encrypted, in authentication/webex_notify.yml.
-webex_room_id: CHANGE-ME
+webex_room_id: Y2lzY29zcGFyazovL3VzL1JPT00vMzVjMzA1ZDAtOGIzZi0xMWYxLTkyZjItMWRhOTZlMTgwZGQw

@@ -1,5 +1,5 @@
 {
-  "syslog_host": "CHANGE-ME",
+  "syslog_host": "10.61.96.214",
   "syslog_port": 514,
-  "reporting_host": "CHANGE-ME"
+  "reporting_host": "10.61.96.214"
 }
