@@ -149,27 +149,19 @@ def decrypt_webex_credential(
     webex_notify_path: Path,
     *,
     ansible_vault_bin: str = "ansible-vault",
-) -> Tuple[str, str]:
-    """Returns (bot_token, room_id) from `authentication/webex_notify.yml`
-    (docs/adr/0015) - the same mixed vault-wrapped/plain-field shape
-    `authentication/netbox_auth.yml` already uses (`webex_bot_token`
-    vault-wrapped, `webex_room_id` plain; both come back decrypted
-    here either way, since `ansible-vault view` decrypts the whole
-    file in one call regardless of which individual fields were
-    `!vault`-wrapped inside it).
+) -> str:
+    """Returns the bot token from `authentication/webex_notify.yml`
+    (docs/adr/0016, superseding ADR-0015 Decision item 6's original
+    shape) - whole-file `ansible-vault view`, same as
+    `decrypt_instance_credential` above. The room id is NOT secret and
+    was split out into the plain, committed `config/webex_notify.yml`
+    instead (`helper/webex_notify.py`'s own `load_room_id`) - never
+    decrypted here, never passes through this module at all.
     """
     data = _ansible_vault_view(
         vault_pass_path, webex_notify_path, ansible_vault_bin=ansible_vault_bin
     )
     bot_token = data.get("webex_bot_token")
-    room_id = data.get("webex_room_id")
-    if (
-        not isinstance(bot_token, str)
-        or not bot_token
-        or not isinstance(room_id, str)
-        or not room_id
-    ):
-        raise CredentialDecryptError(
-            f"{webex_notify_path} is missing webex_bot_token/webex_room_id"
-        )
-    return bot_token, room_id
+    if not isinstance(bot_token, str) or not bot_token:
+        raise CredentialDecryptError(f"{webex_notify_path} is missing webex_bot_token")
+    return bot_token

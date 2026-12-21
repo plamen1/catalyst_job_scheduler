@@ -6,15 +6,19 @@ from jobstore import audit_log
 
 
 @pytest.fixture(autouse=True)
-def _clear_syslog_env(monkeypatch):
-    # Hermetic regardless of the host's own shell - forward_to_syslog's
-    # no-op gate (SYSLOG_HOST/REPORTING_HOST both unset) must be the
-    # default for every test in this file unless a test explicitly
-    # sets them itself, same convention netbox's own audit_log tests
-    # already use for the identical gate.
+def _clear_syslog_env(tmp_path, monkeypatch):
+    # Hermetic regardless of the host's own shell OR the real,
+    # committed config/syslog.json's own contents -
+    # _resolve_syslog_settings' no-op gate (nothing configured) must
+    # be the default for every test in this file unless a test
+    # explicitly configures one or the other itself, same convention
+    # netbox's own audit_log tests already use for the identical gate.
     monkeypatch.delenv("SYSLOG_HOST", raising=False)
     monkeypatch.delenv("SYSLOG_PORT", raising=False)
     monkeypatch.delenv("REPORTING_HOST", raising=False)
+    monkeypatch.setattr(
+        audit_log, "_SYSLOG_CONFIG_PATH", tmp_path / "does-not-exist-syslog.json"
+    )
 
 
 def test_append_event_returns_exact_line_written(tmp_path):
@@ -192,3 +196,79 @@ def test_forward_to_syslog_swallows_subprocess_errors(tmp_path, monkeypatch, cap
     monkeypatch.setattr(audit_log.subprocess, "run", _raise)
     audit_log.forward_to_syslog('{"action": "armed"}', "armed")  # must not raise
     assert "non-fatal" in capsys.readouterr().err
+
+
+def test_forward_to_syslog_falls_back_to_config_file(tmp_path, monkeypatch):
+    config_path = tmp_path / "syslog.json"
+    config_path.write_text(
+        json.dumps(
+            {
+                "syslog_host": "syslog.example.net",
+                "syslog_port": 514,
+                "reporting_host": "catalyst-job-scheduler-vm",
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(audit_log, "_SYSLOG_CONFIG_PATH", config_path)
+    calls = []
+
+    def _fake_run(args, **kwargs):
+        calls.append((args, kwargs))
+
+        class _Result:
+            returncode = 0
+
+        return _Result()
+
+    monkeypatch.setattr(audit_log.subprocess, "run", _fake_run)
+    line = '{"action": "missed", "job_id": "cj-aaa"}'
+    audit_log.forward_to_syslog(line, "missed")
+    assert len(calls) == 1
+    args, kwargs = calls[0]
+    assert "syslog.example.net" in args
+    assert "catalyst-job-scheduler-vm" in args
+    assert kwargs["input"] == line
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {},
+        {"syslog_host": "CHANGE-ME", "reporting_host": "catalyst-job-scheduler-vm"},
+        {"syslog_host": "syslog.example.net", "reporting_host": "CHANGE-ME"},
+        "not even a mapping",
+    ],
+)
+def test_forward_to_syslog_noop_on_unconfigured_or_placeholder_config_file(
+    tmp_path, monkeypatch, config
+):
+    config_path = tmp_path / "syslog.json"
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+    monkeypatch.setattr(audit_log, "_SYSLOG_CONFIG_PATH", config_path)
+    calls = []
+    monkeypatch.setattr(
+        audit_log.subprocess, "run", lambda *a, **k: calls.append((a, k))
+    )
+    audit_log.forward_to_syslog('{"action": "armed"}', "armed")
+    assert calls == []
+
+
+def test_forward_to_syslog_env_override_requires_both_vars(tmp_path, monkeypatch):
+    # Only SYSLOG_HOST set, REPORTING_HOST not - touching either env
+    # knob opts out of the config-file fallback entirely, and a
+    # partial override is refused rather than silently forwarding
+    # with a missing hostname.
+    monkeypatch.setenv("SYSLOG_HOST", "syslog.example.net")
+    config_path = tmp_path / "syslog.json"
+    config_path.write_text(
+        json.dumps({"syslog_host": "other-host", "reporting_host": "other-reporting"}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(audit_log, "_SYSLOG_CONFIG_PATH", config_path)
+    calls = []
+    monkeypatch.setattr(
+        audit_log.subprocess, "run", lambda *a, **k: calls.append((a, k))
+    )
+    audit_log.forward_to_syslog('{"action": "armed"}', "armed")
+    assert calls == []

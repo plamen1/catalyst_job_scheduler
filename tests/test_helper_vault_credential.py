@@ -108,28 +108,27 @@ def test_decrypt_raises_clear_error_when_binary_missing(monkeypatch):
         )
 
 
-def test_decrypt_webex_credential_returns_token_and_room_id(monkeypatch):
-    monkeypatch.setattr(
-        vault_credential.subprocess,
-        "run",
-        _fake_run(stdout="webex_bot_token: fake-token\nwebex_room_id: fake-room\n"),
-    )
-    token, room_id = vault_credential.decrypt_webex_credential(
-        Path("/etc/catalyst-center-automation-svc/.vault_pass"),
-        Path("/opt/x/authentication/webex_notify.yml"),
-    )
-    assert token == "fake-token"
-    assert room_id == "fake-room"
-
-
-def test_decrypt_webex_credential_raises_when_fields_missing(monkeypatch):
+def test_decrypt_webex_credential_returns_token(monkeypatch):
     monkeypatch.setattr(
         vault_credential.subprocess,
         "run",
         _fake_run(stdout="webex_bot_token: fake-token\n"),
     )
+    token = vault_credential.decrypt_webex_credential(
+        Path("/etc/catalyst-center-automation-svc/.vault_pass"),
+        Path("/opt/x/authentication/webex_notify.yml"),
+    )
+    assert token == "fake-token"
+
+
+def test_decrypt_webex_credential_raises_when_token_missing(monkeypatch):
+    monkeypatch.setattr(
+        vault_credential.subprocess,
+        "run",
+        _fake_run(stdout="some_other_field: whatever\n"),
+    )
     with pytest.raises(
-        vault_credential.CredentialDecryptError, match="webex_bot_token/webex_room_id"
+        vault_credential.CredentialDecryptError, match="webex_bot_token"
     ):
         vault_credential.decrypt_webex_credential(
             Path("/etc/catalyst-center-automation-svc/.vault_pass"),

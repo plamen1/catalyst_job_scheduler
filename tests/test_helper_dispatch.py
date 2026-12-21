@@ -101,6 +101,7 @@ def ctx(tmp_path):
         registry_path=tmp_path / "config" / "catalyst_centers.json",
         vault_pass_path=tmp_path / ".vault_pass",
         webex_notify_path=tmp_path / "authentication" / "webex_notify.yml",
+        webex_room_config_path=tmp_path / "config" / "webex_notify.yml",
         sweep_watermark_path=tmp_path / "var" / "sweep_watermark.json",
     )
 
@@ -782,10 +783,9 @@ def _create_job(ctx, job_id, *, armed_at="2025-12-01T00:00:00Z", **overrides):
 @pytest.fixture(autouse=True)
 def _fake_webex(monkeypatch):
     monkeypatch.setattr(
-        vault_credential,
-        "decrypt_webex_credential",
-        lambda *a, **k: ("fake-token", "fake-room"),
+        vault_credential, "decrypt_webex_credential", lambda *a, **k: "fake-token"
     )
+    monkeypatch.setattr(webex_notify, "load_room_id", lambda *a, **k: "fake-room")
     sent = []
     monkeypatch.setattr(
         webex_notify,
@@ -895,9 +895,7 @@ def test_sweep_clamps_to_the_jobs_own_stop_time(ctx, _fake_webex):
 def test_sweep_records_errors_and_still_dedupes_when_webex_fails(ctx, monkeypatch):
     _create_job(ctx, "cj-aaa")
     monkeypatch.setattr(
-        vault_credential,
-        "decrypt_webex_credential",
-        lambda *a, **k: ("fake-token", "fake-room"),
+        vault_credential, "decrypt_webex_credential", lambda *a, **k: "fake-token"
     )
 
     def _raise(*args, **kwargs):
@@ -922,6 +920,33 @@ def test_sweep_raises_when_watermark_path_not_configured(ctx):
     ctx.sweep_watermark_path = None
     with pytest.raises(HelperError, match="watermark"):
         dispatch("sweep", {}, sudo_user="gnoc-service", ctx=ctx)
+
+
+def test_sweep_records_error_and_still_dedupes_when_room_id_not_configured(
+    ctx, monkeypatch
+):
+    # config/webex_notify.yml still has its CHANGE-ME placeholder (room
+    # id not filled in yet) - docs/adr/0016's own "the room id is a
+    # separate, independently-configurable file from the bot token."
+    _create_job(ctx, "cj-aaa")
+    monkeypatch.setattr(
+        vault_credential, "decrypt_webex_credential", lambda *a, **k: "fake-token"
+    )
+
+    def _raise(*args, **kwargs):
+        raise webex_notify.WebexNotifyError("no real webex_room_id set yet")
+
+    monkeypatch.setattr(webex_notify, "load_room_id", _raise)
+    watermark.save_watermark(
+        ctx.sweep_watermark_path, datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    )
+    now = datetime(2026, 1, 1, 3, 0, 0, tzinfo=timezone.utc)
+    result = dispatch("sweep", {}, sudo_user="gnoc-service", ctx=ctx, now=now)
+    assert len(result["errors"]) == 1
+    assert result["errors"][0]["job_id"] == "cj-aaa"
+    assert audit_log.has_event(
+        ctx.audit_log_path, "cj-aaa", "missed", "2026-01-01T02:00:00Z"
+    )
 
 
 def test_sweep_never_alerts_on_an_occurrence_from_before_the_job_was_armed(

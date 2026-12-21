@@ -615,6 +615,14 @@ merged with tests and this file updated:
       diagrams remain the pre-existing, whole-tool gap tracked below
       (doc 11 §11.3) — "missed-job sweep" added to that tracked flow
       list, not given its own pipeline doc ahead of the rest.
+      **Amended same day** by
+      [ADR-0016](adr/0016-webex-room-id-and-syslog-destination-split-to-plain-config.md) —
+      `webex_room_id` and the syslog destination turned out not to be
+      secrets at all (checked against `aws_prefix_update`'s own
+      precedent, which agrees), so they moved to plain, committed
+      `config/webex_notify.yml`/`config/syslog.json` instead of
+      staying behind the vault/env-vars-only; `authentication/
+      webex_notify.yml` now holds just the bot token.
 - [x] **M6 — `netauto` wiring**, built out of order (ahead of M4/M5,
       which need real inputs from the tool owner this doesn't). Two
       new pieces:

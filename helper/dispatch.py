@@ -169,6 +169,11 @@ class HelperContext:
     # §11.4's Capistrano-style "shared directories" pattern) next to
     # jobs/claims/audit_log.jsonl - not a new persistence mechanism.
     webex_notify_path: Optional[Path] = None
+    # docs/adr/0016 - the NOT-secret counterpart to webex_notify_path
+    # above: config/webex_notify.yml's plain webex_room_id, read via
+    # helper/webex_notify.py's own load_room_id, never through
+    # vault_credential.py at all.
+    webex_room_config_path: Optional[Path] = None
     sweep_watermark_path: Optional[Path] = None
 
 
@@ -646,16 +651,22 @@ def _sweep_one_job(
 
         try:
             if webex_credential[0] is None:
-                if ctx.vault_pass_path is None or ctx.webex_notify_path is None:
+                if (
+                    ctx.vault_pass_path is None
+                    or ctx.webex_notify_path is None
+                    or ctx.webex_room_config_path is None
+                ):
                     raise HelperError(
-                        "sweep is not configured - "
-                        "vault_pass_path/webex_notify_path not set"
+                        "sweep is not configured - vault_pass_path/"
+                        "webex_notify_path/webex_room_config_path not set"
                     )
-                webex_credential[0] = vault_credential.decrypt_webex_credential(
+                bot_token = vault_credential.decrypt_webex_credential(
                     ctx.vault_pass_path,
                     ctx.webex_notify_path,
                     ansible_vault_bin=ctx.ansible_vault_bin,
                 )
+                room_id = webex_notify.load_room_id(ctx.webex_room_config_path)
+                webex_credential[0] = (bot_token, room_id)
             # webex_credential[0] is set unconditionally just above;
             # mypy can't narrow through a list subscript on its own.
             bot_token, room_id = cast(Tuple[str, str], webex_credential[0])

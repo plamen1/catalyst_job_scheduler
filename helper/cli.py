@@ -175,6 +175,14 @@ def build_context(verb: str, *, repo_root: Path, registry_path: Path) -> HelperC
             str(repo_root / "authentication" / "webex_notify.yml"),
         )
     )
+    # docs/adr/0016 - the NOT-secret counterpart, config/ not
+    # authentication/ (same category as tls_policy_path above).
+    webex_room_config_path = Path(
+        os.environ.get(
+            "CATALYST_JOB_WEBEX_ROOM_CONFIG",
+            str(repo_root / "config" / "webex_notify.yml"),
+        )
+    )
     sweep_watermark_path = repo_root / "var" / "sweep_watermark.json"
     ansible_vault_bin = os.environ.get(
         "CATALYST_JOB_ANSIBLE_VAULT_BIN", str(venv_bin / "ansible-vault")
@@ -232,6 +240,7 @@ def build_context(verb: str, *, repo_root: Path, registry_path: Path) -> HelperC
         ansible_vault_bin=ansible_vault_bin,
         ansible_inventory_bin=ansible_inventory_bin,
         webex_notify_path=webex_notify_path,
+        webex_room_config_path=webex_room_config_path,
         sweep_watermark_path=sweep_watermark_path,
     )
 
