@@ -648,6 +648,28 @@ merged with tests and this file updated:
         because M3 is the root-owned side of that call, not the
         netauto-svc side.
 
+      **2026-12-21 correction - this milestone was genuinely
+      incomplete, not just unverified.** Registering the domain in
+      `registry.py` was assumed to be sufficient for `netauto
+      catalyst_job ...` to work; it isn't - every other domain's
+      actual CLI commands are hand-written Typer sub-apps in that
+      repo's own `src/netauto/cli.py`, and nobody ever added one for
+      `catalyst_job`. First real attempt to run it (real-host
+      verification of M5/v0.1.4) found nothing under `netauto --help`
+      at all. Fixed same day in `netauto` itself (`feature/catalyst-
+      job-cli-commands`, merged `434f1ca`): `list-catalyst-centers`/
+      `list-templates`/`preview`/`arm`/`stop`/`status` commands added,
+      following the existing fw/netbox pattern - `arm`/`stop` mutate
+      real state and gate behind a confirm prompt unless `--yes`, only
+      `arm` is schema-validated client-side (the other five's smaller
+      ad-hoc payloads have no schema of their own to validate against;
+      real validation for those happens server-side in this repo's own
+      `helper/dispatch.py`, same as always). 15 new tests there (375
+      total in that repo). `netauto_bridge/translate.py`'s own
+      reshaping logic needed no changes at all - it was already correct,
+      just never actually reachable from a real CLI invocation before
+      now.
+
       21 new tests across both repos (netauto: 348 passed, 2 skipped,
       up from 338; this repo: 169 passed, up from 148). `black`/`mypy`/
       `bandit` clean in both.
@@ -1066,6 +1088,43 @@ assumed closed:
   actually retrieve the vault password on this host — `arm`/`stop`
   are unaffected (separate grant, lines 46-47 of the same file,
   already working since they predate ADR-0014).
+
+**2026-12-21 — real Webex token/room id/syslog destination committed
+(ADR-0016), surfacing two real gaps, both fixed same day:**
+
+1. **Tag-vs.-credential ordering.** `v0.1.3` had already been cut
+   (ADR-0016's own code) *before* the tool owner's follow-up commits
+   added the real `authentication/webex_notify.yml`
+   (`00fa9ea`)/`config/webex_notify.yml`+`config/syslog.json` real
+   values (`af24d7b`) — confirmed with `git ls-tree v0.1.3`:
+   `authentication/webex_notify.yml` doesn't exist in that tag at all,
+   and the two `config/` files still show their `CHANGE-ME`
+   placeholders there. Deploying `v0.1.3` as-is would leave the sweep
+   unable to alert — not a crash (`helper/webex_notify.py`/
+   `helper/vault_credential.py` both fail clean), but not working
+   either. **The underlying design was already correct** — this
+   repo's own `.gitignore` already documents *why* these files are
+   committed straight to git rather than gitignored ("a fresh `git
+   clone` per tagged release never has anything gitignored, which
+   breaks the real run outright on every new release"), and
+   `scripts/deploy.sh` already narrows `authentication/` as a whole
+   directory, so the new file needed no deploy.sh change at all. The
+   only real rule that was missing: **cut the tag *after* real
+   credentials land, never before.** Fixed by cutting `v0.1.4` from
+   the commit that actually has them — `v0.1.3` is left as-is (not
+   re-tagged; a pushed tag is never moved) but should not be deployed.
+2. **Tag-number collision with README's own reservation.** README step
+   6 had already reserved `v0.1.3` for the *future* TLS-verification-
+   flip tag (`config/tls_policy.json`'s `"verify": false` → `true`,
+   not yet done — confirmed still `false`) — the exact same reserved-
+   tag-number tracked two entries above, when `v0.1.2` → `v0.1.3` was
+   bumped once already to dodge an identical collision. `v0.1.3` got
+   used for ADR-0016's config split instead, without checking that
+   reservation first. Fixed the same way the project's own history
+   already handled this once: bumped the reservation forward again,
+   `v0.1.3` → `v0.1.5` (not `v0.1.4` — that number is now item 1's real
+   fix), rather than touching any already-pushed tag. README step 6
+   updated to `git tag v0.1.5`.
 
 ---
 

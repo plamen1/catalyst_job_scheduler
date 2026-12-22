@@ -694,8 +694,12 @@ $EDITOR config/tls_policy.json   # "verify": false -> true
 git add config/tls_policy.json
 git commit -m "Enable TLS verification against the installed enterprise CA bundle"
 git push origin main
-git tag v0.1.3 && git push origin v0.1.3   # v0.1.1/v0.1.2 already cut 2026-12-17 (ADR-0012/0013/0014; requires-python >=3.9) - check git tag -l first
-sudo CATALYST_JOB_SCHEDULER_REPO_URL=<url> ./scripts/deploy.sh v0.1.3
+git tag v0.1.5 && git push origin v0.1.5   # v0.1.1-v0.1.4 already cut - check git tag -l first.
+# This reservation was bumped twice now: v0.1.2 -> v0.1.3 (2026-12-17,
+# dodging the requires-python collision), then v0.1.3 -> v0.1.5
+# (2026-12-21, v0.1.3 got used for ADR-0016's config split instead -
+# v0.1.4 is that fix). See docs/ROADMAP.md's own dated entry.
+sudo CATALYST_JOB_SCHEDULER_REPO_URL=<url> ./scripts/deploy.sh v0.1.5
 ```
 
 **7. Install the missed-job sweep's own timer (docs/adr/0015, M5)** —
