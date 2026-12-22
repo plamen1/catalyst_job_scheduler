@@ -1218,3 +1218,67 @@ Dec 22 10:08:12 asbcolnai01 systemd[1]: Finished catalyst_job_scheduler - refres
 
 [1]+  Stopped                 sudo vi tshoot/log_output.txt
 [nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ 
+---------------output from automation vm ------------------
+---
+plugin: netbox.netbox.nb_inventory
+api_endpoint: https://netbox.corp.suth.com
+token: "{{netbox_corp_api_read_token}}"
+validate_certs: false
+config_context: false
+group_names_raw: true
+group_by:
+  - sites
+  - tags
+device_query_filters:
+ - has_primary_ip: 'true'
+ - status: 'active'
+
+query_filters:
+  - role: 'net-catalyst-center'
+compose:
+  ansible_network_os: tags[0].slug
+  role: role.slug
+  proxy: tags[2].slug
+  base_url: custom_fields.cf_field_base_url
+
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo systemctl restart catalyst-job-registry-refresh.service
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ 
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ 
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo systemctl status -u catalyst-job-registry-refresh.
+systemctl: invalid option -- 'u'
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo systemctl status -u catalyst-job-registry-refresh.
+catalyst-job-registry-refresh.service  catalyst-job-registry-refresh.timer    
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo systemctl status -u catalyst-job-registry-refresh.
+catalyst-job-registry-refresh.service  catalyst-job-registry-refresh.timer    
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo systemctl status -u catalyst-job-registry-refresh.service 
+systemctl: invalid option -- 'u'
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo systemctl status  catalyst-job-registry-refresh.service 
+○ catalyst-job-registry-refresh.service - catalyst_job_scheduler - refresh config/catalyst_centers.json from NetBox
+     Loaded: loaded (/etc/systemd/system/catalyst-job-registry-refresh.service; static)
+     Active: inactive (dead) since Tue 2026-12-22 10:16:45 EST; 20s ago
+TriggeredBy: ● catalyst-job-registry-refresh.timer
+    Process: 416050 ExecStart=/opt/automation/catalyst_job_scheduler/bin/catalyst-job-helper refresh-registry (code=exited, status=0/SUCCESS)
+   Main PID: 416050 (code=exited, status=0/SUCCESS)
+        CPU: 538ms
+
+===============output from the work pc -----------------------
+
+plugin: netbox.netbox.nb_inventory
+api_endpoint: https://netbox.corp.suth.com
+token: "{{netbox_corp_api_token}}"
+validate_certs: false
+config_context: false
+group_names_raw: true
+group_by:
+  - sites
+  - tags
+device_query_filters:
+ - has_primary_ip: 'true'
+ - status: 'active'
+
+query_filters:
+  - role: "net-catalyst-center"
+compose:
+  ansible_network_os: tags[0].slug
+  role: role.slug
+  proxy: tags[2].slug
