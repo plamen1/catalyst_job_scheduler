@@ -933,3 +933,144 @@ ERROR! input is not vault encrypted data. /opt/automation/catalyst_job_scheduler
 [nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo -u netauto-svc ansible-vault view authentication/netbox_auth.yml   --vault-password-file bin/catalyst-job-vault-pass-script
 ERROR! Unable to read source file (authentication/netbox_auth.yml): [Errno 13] Permission denied: 'authentication/netbox_auth.yml'
 [nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ 
+--------------output bello from automation vm----------------
+[nedplame@asbcolnai01 catalyst_job_scheduler]$ netauto catalyst_job list-catalyst-centers
+? Select environment: production
+$ (cd /opt/automation/catalyst_job_scheduler && /opt/automation/catalyst_job_scheduler/bin/catalyst-job-netauto-entrypoint list-catalyst-centers --env production --request '{}')
+{"catalyst_centers": []}
+
+----------output bellow from work pc --------------------
+(ansible-213) nedplame@LAPBGPF36TQPM:/etc/ansible/playbooks/Netbox$ ansible-inventory -i inventories/production/NetboxDynamicDB-role_v2.yml   --graph --ask-vault-pass  -e "@authentication/auth_nedplame.yml"
+/home/nedplame/venvs/ansible-213/lib/python3.8/site-packages/ansible/parsing/vault/__init__.py:42: CryptographyDeprecationWarning: Python 3.8 is no longer supported by the Python core team and support for it is deprecated in cryptography. The next release of cryptography will remove support for Python 3.8.
+  from cryptography.exceptions import InvalidSignature
+Vault password:
+[WARNING]: Invalid characters were found in group names but not replaced, use -vvvv to see details
+@all:
+  |--@Legazpi:
+  |--@accra:
+  |--@aero-park:
+  |--@aero-park-12th-floor:
+  |--@aeropark-3:
+  |--@airoli-2:
+  |--@al-alin:
+  |--@alexandria:
+  |--@ambattur-colo:
+  |--@amsterdam-colo:
+  |--@ashburn-colo:
+  |  |--usvax-catalyst-center
+  |--@asia-azure-south-east:
+  |--@australia-azure-south:
+  |--@aws-us-west-1:
+  |--@bangalore-cbp:
+  |--@bangalore-dac:
+  |--@bangalore-northgate:
+  |--@bangalore-rmz:
+  |--@bangsar:
+  |--@baq:
+  |--@bbc:
+  |--@bhartiya:
+  |--@bhopal:
+  |--@cairo:
+  |--@camsur:
+  |--@carmona:
+  |--@chandler-dc:
+  |--@cheasapeake:
+  |--@clark:
+  |--@clifton:
+  |--@coimbatore-itp:
+  |--@cressex:
+  |--@dallian-colo:
+  |--@davao:
+  |--@default:
+  |--@divyashree:
+  |--@equinix-frankfurt:
+  |--@eu-aws-west1:
+  |--@eu-azure-east:
+  |--@eu-azure-north:
+  |--@eu-azure-south:
+  |--@eu-azure-west:
+  |--@gandhi-nagar:
+  |--@gcp-asia-south1:
+  |--@gcp-east4:
+  |--@gcp-west2:
+  |--@gdh:
+  |--@gherkin:
+  |--@harvester:
+  |--@ilocos:
+  |--@india-aws-south-1:
+  |--@india-aws-south-2:
+  |--@india-azure-south:
+  |--@india-azure-west:
+  |--@india-oci-west:
+  |--@injazat:
+  |--@injazat-afg:
+  |--@inovationlab:
+  |--@irvine:
+  |--@jeff-road:
+  |--@jlt:
+  |--@kinfra:
+  |--@knutsford:
+  |--@kosovo:
+  |--@lab:
+  |--@lakeview:
+  |--@lanco:
+  |--@las-vegas-colo:
+  |--@loftus-park:
+  |--@mandeville_ward:
+  |--@marina:
+  |--@monterrey:
+  |--@na-azure-east:
+  |--@na-azure-west:
+  |--@na-oci-east:
+  |--@na-oci-west:
+  |--@naga:
+  |--@nj-colo-secaucus:
+  |--@nsl:
+  |--@ntt-colo:
+  |  |--inmum-catalyst-center
+  |--@ntt-frankfurt:
+  |--@okc:
+  |--@omaha-dc:
+  |--@ottawa:
+  |--@ouellette:
+  |--@palayan:
+  |--@pcc:
+  |--@portmore:
+  |--@red-hills:
+  |--@reliable-d1:
+  |--@reliable-d3:
+  |--@san-francisco-labs:
+  |--@san-francisco-sales:
+  |--@saudi-arabia-oci-central:
+  |--@saudi-arabia-oci-west:
+  |--@scr:
+  |--@shaw:
+  |--@smouha:
+  |--@springfield:
+  |--@spur-tree-hill:
+  |--@srg-a1-d1:
+  |--@srg-a1-d2:
+  |--@srg-b1:
+  |--@srg-b2:
+  |--@stratford-colo:
+  |--@sully-trail:
+  |--@suzhou:
+  |--@tallian:
+  |--@tarlac:
+  |--@tcb:
+  |--@tcc:
+  |--@technopolis:
+  |--@thane:
+  |--@torrance:
+  |--@trichy:
+  |--@trk:
+  |--@tulsa:
+  |--@uae-azure-central:
+  |--@uae-azure-east:
+  |--@uae-azure-north:
+  |--@ungrouped:
+  |--@vadodara:
+  |--@varna:
+  |--@varzor:
+  |--@velachery:
+  |--@vitro-colo:
