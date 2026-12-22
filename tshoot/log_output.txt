@@ -1282,3 +1282,253 @@ compose:
   ansible_network_os: tags[0].slug
   role: role.slug
   proxy: tags[2].slug
+Parsed /opt/automation/catalyst_job_scheduler-workdir/inventories/production/netbox_catalyst_centers.yml inventory source with auto plugin
+{
+    "_meta": {
+        "hostvars": {
+            "inmum-catalyst-center": {
+                "ansible_host": "10.90.230.12",
+                "base_url": "https://10.90.230.12/",
+                "custom_fields": {
+                    "cf_automation_last_run": null,
+                    "cf_device_mgmt_dns1": null,
+                    "cf_device_mgmt_dns2": null,
+                    "cf_field_base_url": "https://10.90.230.12/",
+                    "cf_field_os_ver_num": null,
+                    "cf_tacacs_migration_date": null,
+                    "cf_tacacs_migration_status": null,
+                    "cld_provider_region1": null,
+                    "cld_provider_region2": null,
+                    "cld_provider_role1": null,
+                    "cld_provider_role2": null
+                },
+                "device_roles": [
+                    "net-catalyst-center"
+                ],
+                "device_types": [
+                    "dn3-hw-apl"
+                ],
+                "is_virtual": false,
+                "local_context_data": [
+                    null
+                ],
+                "locations": [],
+                "manufacturers": [
+                    "cisco"
+                ],
+                "netbox_corp_api_read_token": "b8456f4b2db4dc8bb4b57de075f89d6b36b3706b",
+                "primary_ip4": "10.90.230.12",
+                "regions": [
+                    "mumbai",
+                    "india"
+                ],
+                "role": "net-catalyst-center",
+                "serial": "",
+                "services": [],
+                "site_groups": [
+                    "datacenters"
+                ],
+                "sites": [
+                    "ntt-colo"
+                ],
+                "status": {
+                    "label": "Active",
+                    "value": "active"
+                },
+                "tags": []
+            },
+            "usvax-catalyst-center": {
+                "ansible_host": "10.61.252.108",
+                "base_url": "https://10.61.252.108/",
+                "custom_fields": {
+                    "cf_automation_last_run": null,
+                    "cf_device_mgmt_dns1": null,
+                    "cf_device_mgmt_dns2": null,
+                    "cf_field_base_url": "https://10.61.252.108/",
+                    "cf_field_os_ver_num": null,
+                    "cf_tacacs_migration_date": null,
+                    "cf_tacacs_migration_status": null,
+                    "cld_provider_region1": null,
+                    "cld_provider_region2": null,
+                    "cld_provider_role1": null,
+                    "cld_provider_role2": null
+                },
+                "device_roles": [
+                    "net-catalyst-center"
+                ],
+                "device_types": [
+                    "dn3-hw-apl"
+                ],
+                "is_virtual": false,
+                "local_context_data": [
+                    null
+                ],
+                "locations": [],
+                "manufacturers": [
+                    "cisco"
+                ],
+                "netbox_corp_api_read_token": "b8456f4b2db4dc8bb4b57de075f89d6b36b3706b",
+                "primary_ip4": "10.61.252.108",
+                "regions": [
+                    "ashburn",
+                    "virginia",
+                    "usa"
+                ],
+                "role": "net-catalyst-center",
+                "serial": "",
+                "services": [],
+                "site_groups": [
+                    "datacenters"
+                ],
+                "sites": [
+                    "ashburn-colo"
+                ],
+                "status": {
+                    "label": "Active",
+                    "value": "active"
+                },
+                "tags": []
+            }
+        }
+    },
+    "all": {
+        "children": [
+            "ungrouped",
+            "accra",
+            "aero-park",
+            "aero-park-12th-floor",
+            "aeropark-3",
+            "airoli-2",
+            "al-alin",
+            "alexandria",
+            "ambattur-colo",
+            "amsterdam-colo",
+            "ashburn-colo",
+            "asia-azure-south-east",
+            "australia-azure-south",
+            "india-aws-south-1",
+            "india-aws-south-2",
+            "eu-aws-west1",
+            "aws-us-west-1",
+            "bangalore-cbp",
+            "bangalore-dac",
+            "bangalore-northgate",
+            "bangalore-rmz",
+            "bangsar",
+            "baq",
+            "bbc",
+            "bhartiya",
+            "bhopal",
+            "cairo",
+            "camsur",
+            "carmona",
+            "chandler-dc",
+            "cheasapeake",
+            "clark",
+            "clifton",
+            "coimbatore-itp",
+            "cressex",
+            "dallian-colo",
+            "davao",
+            "default",
+            "divyashree",
+            "equinix-frankfurt",
+            "eu-azure-east",
+            "eu-azure-north",
+            "eu-azure-south",
+            "eu-azure-west",
+            "gandhi-nagar",
+            "gcp-asia-south1",
+            "gcp-east4",
+            "gcp-west2",
+            "gdh",
+            "gherkin",
+            "harvester",
+            "ilocos",
+            "india-azure-south",
+            "india-azure-west",
+            "india-oci-west",
+            "injazat",
+            "injazat-afg",
+            "inovationlab",
+            "irvine",
+            "jeff-road",
+            "jlt",
+            "kinfra",
+            "knutsford",
+            "kosovo",
+            "lab",
+            "lakeview",
+            "lanco",
+            "las-vegas-colo",
+            "Legazpi",
+            "loftus-park",
+            "mandeville_ward",
+            "marina",
+            "monterrey",
+            "na-azure-east",
+            "na-azure-west",
+            "na-oci-east",
+            "na-oci-west",
+            "naga",
+            "nj-colo-secaucus",
+            "nsl",
+            "ntt-colo",
+            "ntt-frankfurt",
+            "okc",
+            "omaha-dc",
+            "ottawa",
+            "ouellette",
+            "palayan",
+            "pcc",
+            "portmore",
+            "red-hills",
+            "reliable-d1",
+            "reliable-d3",
+            "san-francisco-labs",
+            "san-francisco-sales",
+            "saudi-arabia-oci-central",
+            "saudi-arabia-oci-west",
+            "scr",
+            "shaw",
+            "smouha",
+            "springfield",
+            "spur-tree-hill",
+            "srg-a1-d1",
+            "srg-a1-d2",
+            "srg-b1",
+            "srg-b2",
+            "stratford-colo",
+            "sully-trail",
+            "suzhou",
+            "tallian",
+            "tarlac",
+            "tcb",
+            "tcc",
+            "technopolis",
+            "thane",
+            "torrance",
+            "trichy",
+            "trk",
+            "tulsa",
+            "uae-azure-central",
+            "uae-azure-east",
+            "uae-azure-north",
+            "vadodara",
+            "varna",
+            "varzor",
+            "velachery",
+            "vitro-colo"
+        ]
+    },
+    "ashburn-colo": {
+        "hosts": [
+            "usvax-catalyst-center"
+        ]
+    },
+    "ntt-colo": {
+        "hosts": [
+            "inmum-catalyst-center"
+        ]
+    }
+}
