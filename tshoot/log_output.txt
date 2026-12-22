@@ -1074,3 +1074,147 @@ Vault password:
   |--@varzor:
   |--@velachery:
   |--@vitro-colo:
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo journalctl -u catalyst-job-registry-refresh.service  -o verbose
+Tue 2026-12-22 10:08:12.018749 EST [s=fa2990931fb8414bb2443c3045e28684;i=dfe6;b=6172765471f74b53abd5875c9969e1b5;m=30b3ff77ef;t=6633a57c49846;x=3b014e30afa2c54]
+    _BOOT_ID=6172765471f74b53abd5875c9969e1b5
+    _MACHINE_ID=1bd0a7b293d6488bab32acd7308ebed5
+    _HOSTNAME=asbcolnai01
+    PRIORITY=6
+    SYSLOG_FACILITY=3
+    SYSLOG_IDENTIFIER=systemd
+    _UID=0
+    _GID=0
+    _SELINUX_CONTEXT=kernel
+    _TRANSPORT=journal
+    _CAP_EFFECTIVE=1ffffffffff
+    TID=1
+    CODE_FILE=src/core/job.c
+    CODE_LINE=581
+    CODE_FUNC=job_emit_start_message
+    JOB_TYPE=start
+    MESSAGE_ID=7d4958e842da4a758f6c1cdc7b36dcc5
+    _PID=1
+    _COMM=systemd
+    _EXE=/usr/lib/systemd/systemd
+    _SYSTEMD_CGROUP=/init.scope
+    _SYSTEMD_UNIT=init.scope
+    _SYSTEMD_SLICE=-.slice
+    _RUNTIME_SCOPE=system
+    _CMDLINE=/usr/lib/systemd/systemd --switched-root --system --deserialize 31
+    MESSAGE=Starting catalyst_job_scheduler - refresh config/catalyst_centers.json from NetBox...
+    JOB_ID=73824
+    INVOCATION_ID=d5bf21c409e44ecf9d7d246260fc7ea6
+    UNIT=catalyst-job-registry-refresh.service
+    _SOURCE_REALTIME_TIMESTAMP=1797952092018749
+Tue 2026-12-22 10:08:12.558402 EST [s=fa2990931fb8414bb2443c3045e28684;i=dfe7;b=6172765471f74b53abd5875c9969e1b5;m=30b407b3eb;t=6633a57ccd442;x=1f3fa7835dc0ba02]
+    _BOOT_ID=6172765471f74b53abd5875c9969e1b5
+    _MACHINE_ID=1bd0a7b293d6488bab32acd7308ebed5
+    _HOSTNAME=asbcolnai01
+    PRIORITY=6
+    SYSLOG_FACILITY=3
+    _UID=0
+    _GID=0
+    _SELINUX_CONTEXT=kernel
+    _SYSTEMD_SLICE=system.slice
+    _TRANSPORT=stdout
+    _CAP_EFFECTIVE=1ffffffffff
+    _RUNTIME_SCOPE=system
+    _EXE=/usr/bin/python3.9
+    _COMM=python3
+    _STREAM_ID=d39f9b91f1c24365b0acec04503e0ba7
+    SYSLOG_IDENTIFIER=catalyst-job-helper
+    MESSAGE={"status": "refreshed", "added": [], "removed": [], "changed": [], "total": 0}
+    _PID=415354
+    _CMDLINE=/opt/automation/catalyst_job_scheduler/.venv/bin/python3 -m helper.cli refresh-registry
+    _SYSTEMD_CGROUP=/system.slice/catalyst-job-registry-refresh.service
+    _SYSTEMD_UNIT=catalyst-job-registry-refresh.service
+    _SYSTEMD_INVOCATION_ID=d5bf21c409e44ecf9d7d246260fc7ea6
+Tue 2026-12-22 10:08:12.584983 EST [s=fa2990931fb8414bb2443c3045e28684;i=dfe8;b=6172765471f74b53abd5875c9969e1b5;m=30b4081bcc;t=6633a57cd3c23;x=b1728b659d453b90]
+    _BOOT_ID=6172765471f74b53abd5875c9969e1b5
+    _MACHINE_ID=1bd0a7b293d6488bab32acd7308ebed5
+    _HOSTNAME=asbcolnai01
+    PRIORITY=6
+    SYSLOG_FACILITY=3
+    SYSLOG_IDENTIFIER=systemd
+    _UID=0
+    _GID=0
+    _SELINUX_CONTEXT=kernel
+    _TRANSPORT=journal
+    _CAP_EFFECTIVE=1ffffffffff
+    TID=1
+    _PID=1
+    _COMM=systemd
+    _EXE=/usr/lib/systemd/systemd
+    _SYSTEMD_CGROUP=/init.scope
+    _SYSTEMD_UNIT=init.scope
+    _SYSTEMD_SLICE=-.slice
+    CODE_FILE=src/core/unit.c
+    CODE_LINE=5769
+    CODE_FUNC=unit_log_success
+    MESSAGE_ID=7ad2d189f7e94e70a38c781354912448
+    _RUNTIME_SCOPE=system
+    _CMDLINE=/usr/lib/systemd/systemd --switched-root --system --deserialize 31
+    INVOCATION_ID=d5bf21c409e44ecf9d7d246260fc7ea6
+    UNIT=catalyst-job-registry-refresh.service
+    MESSAGE=catalyst-job-registry-refresh.service: Deactivated successfully.
+    _SOURCE_REALTIME_TIMESTAMP=1797952092584983
+Tue 2026-12-22 10:08:12.585168 EST [s=fa2990931fb8414bb2443c3045e28684;i=dfe9;b=6172765471f74b53abd5875c9969e1b5;m=30b4081c80;t=6633a57cd3cd8;x=b32822660c20f089]
+    _BOOT_ID=6172765471f74b53abd5875c9969e1b5
+    _MACHINE_ID=1bd0a7b293d6488bab32acd7308ebed5
+    _HOSTNAME=asbcolnai01
+    PRIORITY=6
+    SYSLOG_FACILITY=3
+    SYSLOG_IDENTIFIER=systemd
+    _UID=0
+    _GID=0
+    _SELINUX_CONTEXT=kernel
+    _TRANSPORT=journal
+    _CAP_EFFECTIVE=1ffffffffff
+    TID=1
+    CODE_FILE=src/core/job.c
+    JOB_TYPE=start
+    _PID=1
+    _COMM=systemd
+    _EXE=/usr/lib/systemd/systemd
+    _SYSTEMD_CGROUP=/init.scope
+    _SYSTEMD_UNIT=init.scope
+    _SYSTEMD_SLICE=-.slice
+    CODE_LINE=768
+    CODE_FUNC=job_emit_done_message
+    JOB_RESULT=done
+    MESSAGE_ID=39f53479d3a045ac8e11786248231fbf
+    _RUNTIME_SCOPE=system
+    _CMDLINE=/usr/lib/systemd/systemd --switched-root --system --deserialize 31
+    JOB_ID=73824
+    INVOCATION_ID=d5bf21c409e44ecf9d7d246260fc7ea6
+    UNIT=catalyst-job-registry-refresh.service
+    MESSAGE=Finished catalyst_job_scheduler - refresh config/catalyst_centers.json from NetBox.
+    _SOURCE_REALTIME_TIMESTAMP=1797952092585168
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo journalctl -u catalyst-job-registry-refresh.service -x
+Dec 22 10:08:12 asbcolnai01 systemd[1]: Starting catalyst_job_scheduler - refresh config/catalyst_centers.json from NetBox...
+░░ Subject: A start job for unit catalyst-job-registry-refresh.service has begun execution
+░░ Defined-By: systemd
+░░ Support: https://access.redhat.com/support
+░░ 
+░░ A start job for unit catalyst-job-registry-refresh.service has begun execution.
+░░ 
+░░ The job identifier is 73824.
+Dec 22 10:08:12 asbcolnai01 catalyst-job-helper[415354]: {"status": "refreshed", "added": [], "removed": [], "changed": [], "total": 0}
+Dec 22 10:08:12 asbcolnai01 systemd[1]: catalyst-job-registry-refresh.service: Deactivated successfully.
+░░ Subject: Unit succeeded
+░░ Defined-By: systemd
+░░ Support: https://access.redhat.com/support
+░░ 
+░░ The unit catalyst-job-registry-refresh.service has successfully entered the 'dead' state.
+Dec 22 10:08:12 asbcolnai01 systemd[1]: Finished catalyst_job_scheduler - refresh config/catalyst_centers.json from NetBox.
+░░ Subject: A start job for unit catalyst-job-registry-refresh.service has finished successfully
+░░ Defined-By: systemd
+░░ Support: https://access.redhat.com/support
+░░ 
+░░ A start job for unit catalyst-job-registry-refresh.service has finished successfully.
+░░ 
+░░ The job identifier is 73824.
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$  sudo vi tshoot/log_output.txt 
+
+[1]+  Stopped                 sudo vi tshoot/log_output.txt
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ 
