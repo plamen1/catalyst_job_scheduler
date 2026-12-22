@@ -1282,3 +1282,312 @@ compose:
   ansible_network_os: tags[0].slug
   role: role.slug
   proxy: tags[2].slug
+Parsed /opt/automation/catalyst_job_scheduler-workdir/inventories/production/netbox_catalyst_centers.yml inventory source with auto plugin
+{
+    "_meta": {
+        "hostvars": {
+            "inmum-catalyst-center": {
+                "ansible_host": "10.90.230.12",
+                "base_url": "https://10.90.230.12/",
+                "custom_fields": {
+                    "cf_automation_last_run": null,
+                    "cf_device_mgmt_dns1": null,
+                    "cf_device_mgmt_dns2": null,
+                    "cf_field_base_url": "https://10.90.230.12/",
+                    "cf_field_os_ver_num": null,
+                    "cf_tacacs_migration_date": null,
+                    "cf_tacacs_migration_status": null,
+                    "cld_provider_region1": null,
+                    "cld_provider_region2": null,
+                    "cld_provider_role1": null,
+                    "cld_provider_role2": null
+                },
+                "device_roles": [
+                    "net-catalyst-center"
+                ],
+                "device_types": [
+                    "dn3-hw-apl"
+                ],
+                "is_virtual": false,
+                "local_context_data": [
+                    null
+                ],
+                "locations": [],
+                "manufacturers": [
+                    "cisco"
+                ],
+                "netbox_corp_api_read_token": "b8456f4b2db4dc8bb4b57de075f89d6b36b3706b",
+                "primary_ip4": "10.90.230.12",
+                "regions": [
+                    "mumbai",
+                    "india"
+                ],
+                "role": "net-catalyst-center",
+                "serial": "",
+                "services": [],
+                "site_groups": [
+                    "datacenters"
+                ],
+                "sites": [
+                    "ntt-colo"
+                ],
+                "status": {
+                    "label": "Active",
+                    "value": "active"
+                },
+                "tags": []
+            },
+            "usvax-catalyst-center": {
+                "ansible_host": "10.61.252.108",
+                "base_url": "https://10.61.252.108/",
+                "custom_fields": {
+                    "cf_automation_last_run": null,
+                    "cf_device_mgmt_dns1": null,
+                    "cf_device_mgmt_dns2": null,
+                    "cf_field_base_url": "https://10.61.252.108/",
+                    "cf_field_os_ver_num": null,
+                    "cf_tacacs_migration_date": null,
+                    "cf_tacacs_migration_status": null,
+                    "cld_provider_region1": null,
+                    "cld_provider_region2": null,
+                    "cld_provider_role1": null,
+                    "cld_provider_role2": null
+                },
+                "device_roles": [
+                    "net-catalyst-center"
+                ],
+                "device_types": [
+                    "dn3-hw-apl"
+                ],
+                "is_virtual": false,
+                "local_context_data": [
+                    null
+                ],
+                "locations": [],
+                "manufacturers": [
+                    "cisco"
+                ],
+                "netbox_corp_api_read_token": "b8456f4b2db4dc8bb4b57de075f89d6b36b3706b",
+                "primary_ip4": "10.61.252.108",
+                "regions": [
+                    "ashburn",
+                    "virginia",
+                    "usa"
+                ],
+                "role": "net-catalyst-center",
+                "serial": "",
+                "services": [],
+                "site_groups": [
+                    "datacenters"
+                ],
+                "sites": [
+                    "ashburn-colo"
+                ],
+                "status": {
+                    "label": "Active",
+                    "value": "active"
+                },
+                "tags": []
+            }
+        }
+    },
+    "all": {
+        "children": [
+            "ungrouped",
+            "accra",
+            "aero-park",
+            "aero-park-12th-floor",
+            "aeropark-3",
+            "airoli-2",
+            "al-alin",
+            "alexandria",
+            "ambattur-colo",
+            "amsterdam-colo",
+            "ashburn-colo",
+            "asia-azure-south-east",
+            "australia-azure-south",
+            "india-aws-south-1",
+            "india-aws-south-2",
+            "eu-aws-west1",
+            "aws-us-west-1",
+            "bangalore-cbp",
+            "bangalore-dac",
+            "bangalore-northgate",
+            "bangalore-rmz",
+            "bangsar",
+            "baq",
+            "bbc",
+            "bhartiya",
+            "bhopal",
+            "cairo",
+            "camsur",
+            "carmona",
+            "chandler-dc",
+            "cheasapeake",
+            "clark",
+            "clifton",
+            "coimbatore-itp",
+            "cressex",
+            "dallian-colo",
+            "davao",
+            "default",
+            "divyashree",
+            "equinix-frankfurt",
+            "eu-azure-east",
+            "eu-azure-north",
+            "eu-azure-south",
+            "eu-azure-west",
+            "gandhi-nagar",
+            "gcp-asia-south1",
+            "gcp-east4",
+            "gcp-west2",
+            "gdh",
+            "gherkin",
+            "harvester",
+            "ilocos",
+            "india-azure-south",
+            "india-azure-west",
+            "india-oci-west",
+            "injazat",
+            "injazat-afg",
+            "inovationlab",
+            "irvine",
+            "jeff-road",
+            "jlt",
+            "kinfra",
+            "knutsford",
+            "kosovo",
+            "lab",
+            "lakeview",
+            "lanco",
+            "las-vegas-colo",
+            "Legazpi",
+            "loftus-park",
+            "mandeville_ward",
+            "marina",
+            "monterrey",
+            "na-azure-east",
+            "na-azure-west",
+            "na-oci-east",
+            "na-oci-west",
+            "naga",
+            "nj-colo-secaucus",
+            "nsl",
+            "ntt-colo",
+            "ntt-frankfurt",
+            "okc",
+            "omaha-dc",
+            "ottawa",
+            "ouellette",
+            "palayan",
+            "pcc",
+            "portmore",
+            "red-hills",
+            "reliable-d1",
+            "reliable-d3",
+            "san-francisco-labs",
+            "san-francisco-sales",
+            "saudi-arabia-oci-central",
+            "saudi-arabia-oci-west",
+            "scr",
+            "shaw",
+            "smouha",
+            "springfield",
+            "spur-tree-hill",
+            "srg-a1-d1",
+            "srg-a1-d2",
+            "srg-b1",
+            "srg-b2",
+            "stratford-colo",
+            "sully-trail",
+            "suzhou",
+            "tallian",
+            "tarlac",
+            "tcb",
+            "tcc",
+            "technopolis",
+            "thane",
+            "torrance",
+            "trichy",
+            "trk",
+            "tulsa",
+            "uae-azure-central",
+            "uae-azure-east",
+            "uae-azure-north",
+            "vadodara",
+            "varna",
+            "varzor",
+            "velachery",
+            "vitro-colo"
+        ]
+    },
+    "ashburn-colo": {
+        "hosts": [
+            "usvax-catalyst-center"
+        ]
+    },
+    "ntt-colo": {
+        "hosts": [
+            "inmum-catalyst-center"
+        ]
+    }
+}
+Counting objects: 100% (7/7), done.
+Delta compression using up to 16 threads
+Compressing objects: 100% (3/3), done.
+Writing objects: 100% (4/4), 1.98 KiB | 1.98 MiB/s, done.
+Total 4 (delta 2), reused 0 (delta 0), pack-reused 0 (from 0)
+remote: Resolving deltas: 100% (2/2), completed with 2 local objects.
+To github-work:Network-Automation-2026/catalyst_job_scheduler.git
+   15a7e83..b98f0ad  main -> main
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo systemctl status catalyst-job-registry-refresh.service 
+○ catalyst-job-registry-refresh.service - catalyst_job_scheduler - refresh config/catalyst_centers.json from NetBox
+     Loaded: loaded (/etc/systemd/system/catalyst-job-registry-refresh.service; static)
+     Active: inactive (dead) since Tue 2026-12-22 10:50:06 EST; 5min ago
+TriggeredBy: ● catalyst-job-registry-refresh.timer
+    Process: 418890 ExecStart=/opt/automation/catalyst_job_scheduler/bin/catalyst-job-helper refresh-registry (code=exited, status=0/SUCCESS)
+   Main PID: 418890 (code=exited, status=0/SUCCESS)
+        CPU: 519ms
+
+Dec 22 10:50:06 asbcolnai01 systemd[1]: Starting catalyst_job_scheduler - refresh config/catalyst_centers.json from NetBox...
+Dec 22 10:50:06 asbcolnai01 catalyst-job-helper[418890]: {"status": "refreshed", "added": [], "removed": [], "changed": [], "total": 0}
+Dec 22 10:50:06 asbcolnai01 systemd[1]: catalyst-job-registry-refresh.service: Deactivated successfully.
+Dec 22 10:50:06 asbcolnai01 systemd[1]: Finished catalyst_job_scheduler - refresh config/catalyst_centers.json from NetBox.
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$  sudo journalctl -u catalyst-job-registry-refresh.service  -n 30 
+Dec 22 10:08:12 asbcolnai01 systemd[1]: Starting catalyst_job_scheduler - refresh config/catalyst_centers.json from NetBox...
+Dec 22 10:08:12 asbcolnai01 catalyst-job-helper[415354]: {"status": "refreshed", "added": [], "removed": [], "changed": [], "total": 0}
+Dec 22 10:08:12 asbcolnai01 systemd[1]: catalyst-job-registry-refresh.service: Deactivated successfully.
+Dec 22 10:08:12 asbcolnai01 systemd[1]: Finished catalyst_job_scheduler - refresh config/catalyst_centers.json from NetBox.
+Dec 22 10:16:45 asbcolnai01 systemd[1]: Starting catalyst_job_scheduler - refresh config/catalyst_centers.json from NetBox...
+Dec 22 10:16:45 asbcolnai01 catalyst-job-helper[416050]: {"status": "refreshed", "added": [], "removed": [], "changed": [], "total": 0}
+Dec 22 10:16:45 asbcolnai01 systemd[1]: catalyst-job-registry-refresh.service: Deactivated successfully.
+Dec 22 10:16:45 asbcolnai01 systemd[1]: Finished catalyst_job_scheduler - refresh config/catalyst_centers.json from NetBox.
+Dec 22 10:19:08 asbcolnai01 systemd[1]: Starting catalyst_job_scheduler - refresh config/catalyst_centers.json from NetBox...
+Dec 22 10:19:09 asbcolnai01 catalyst-job-helper[416379]: {"status": "refreshed", "added": [], "removed": [], "changed": [], "total": 0}
+Dec 22 10:19:09 asbcolnai01 systemd[1]: catalyst-job-registry-refresh.service: Deactivated successfully.
+Dec 22 10:19:09 asbcolnai01 systemd[1]: Finished catalyst_job_scheduler - refresh config/catalyst_centers.json from NetBox.
+Dec 22 10:49:34 asbcolnai01 systemd[1]: Starting catalyst_job_scheduler - refresh config/catalyst_centers.json from NetBox...
+Dec 22 10:49:34 asbcolnai01 catalyst-job-helper[418834]: {"status": "refreshed", "added": [], "removed": [], "changed": [], "total": 0}
+Dec 22 10:49:34 asbcolnai01 systemd[1]: catalyst-job-registry-refresh.service: Deactivated successfully.
+Dec 22 10:49:34 asbcolnai01 systemd[1]: Finished catalyst_job_scheduler - refresh config/catalyst_centers.json from NetBox.
+Dec 22 10:50:06 asbcolnai01 systemd[1]: Starting catalyst_job_scheduler - refresh config/catalyst_centers.json from NetBox...
+Dec 22 10:50:06 asbcolnai01 catalyst-job-helper[418890]: {"status": "refreshed", "added": [], "removed": [], "changed": [], "total": 0}
+Dec 22 10:50:06 asbcolnai01 systemd[1]: catalyst-job-registry-refresh.service: Deactivated successfully.
+Dec 22 10:50:06 asbcolnai01 systemd[1]: Finished catalyst_job_scheduler - refresh config/catalyst_centers.json from NetBox.
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo cat /opt/automation/catalyst_job_scheduler/config/catalyst_center.json
+cat: /opt/automation/catalyst_job_scheduler/config/catalyst_center.json: No such file or directory
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo ls -l  /opt/automation/catalyst_job_scheduler/config/catalyst_center.json
+ls: cannot access '/opt/automation/catalyst_job_scheduler/config/catalyst_center.json': No such file or directory
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo ls -l  /opt/automation/catalyst_job_scheduler/config/
+total 36
+-rw-r--r-- 1 root netauto-admins     1574 Dec 21 11:06 catalyst_center_credentials.example.yml
+-rw-r----- 1 root catalyst-job-vault 6640 Dec 21 11:06 catalyst_center_credentials.yml
+-rw-r--r-- 1 root netauto-admins      703 Dec 21 11:06 catalyst_centers.example.json
+-rw-r--r-- 1 root netauto-admins        3 Dec 22 10:50 catalyst_centers.json
+-rw-r--r-- 1 root netauto-admins       94 Dec 21 11:06 syslog.json
+-rw-r--r-- 1 root netauto-admins      796 Dec 21 11:06 tls_policy.example.json
+-rw-r--r-- 1 root netauto-admins       80 Dec 21 11:06 tls_policy.json
+-rw-r--r-- 1 root netauto-admins      682 Dec 21 11:06 webex_notify.yml
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo cat /opt/automation/catalyst_job_scheduler/config/catalyst_centers.json
+{}
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ 
