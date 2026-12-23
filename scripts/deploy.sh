@@ -227,6 +227,20 @@ REPO_NAME="catalyst_job_scheduler"
 # (netauto-svc, gnoc-service), never copied or symlinked into this
 # tool's own tree at all.
 SHARED_PATHS="var"
+# config/catalyst_centers.json is the SAME category of runtime-
+# generated state as var/ above (written by `refresh-registry`,
+# ADR-0009 - read by `arm`/`stop`/`status`/`list-catalyst-centers`),
+# but it's a single FILE, not a directory, so it needs its own list
+# and its own file-aware loop below rather than overloading
+# SHARED_PATHS's directory-shaped logic. Real gap, found 2026-12-23:
+# before this, every `deploy.sh` run cloned a brand-new release with
+# git's own placeholder `config/catalyst_centers.json` (`{}`), silently
+# discarding whatever `refresh-registry` had already populated in the
+# previous release - same "copy taken at deploy time goes stale, and
+# pruning an old release deletes it outright" failure mode as the
+# header comment above already describes for var/, just never applied
+# here too. See docs/findings/netbox-registry-refresh.md.
+SHARED_FILES="config/catalyst_centers.json"
 
 LIVE_LINK="$BASE_DIR/$REPO_NAME"
 # Scoped under releases/$REPO_NAME/, not a flat releases/ - see the
@@ -356,6 +370,43 @@ for SHARED_PATH in $SHARED_PATHS; do
   rm -rf "$TARGET"
   mkdir -p "$(dirname "$TARGET")"
   ln -sfn "$SHARED_DIR/$SHARED_PATH" "$TARGET"
+done
+
+# File-aware counterpart to the two SHARED_PATHS loops above - same
+# "seed once from whichever candidate has real content, then always
+# symlink" shape, using `-f`/`-s` (plain-file, non-empty) instead of
+# `-d`/`ls -A` (directory-with-entries), since a bare file can never
+# pass the directory-oriented checks above (and `mkdir -p` on a file's
+# own path would be outright wrong).
+echo "==> Ensuring shared/ runtime-state files exist ($SHARED_DIR)"
+for SHARED_FILE in $SHARED_FILES; do
+  DEST="$SHARED_DIR/$SHARED_FILE"
+  if [ -e "$DEST" ]; then
+    continue
+  fi
+  SEED_SOURCE=""
+  for CANDIDATE in "$LIVE_TARGET" "${LIVE_LINK}-workdir" "$LIVE_LINK"; do
+    if [ -n "$CANDIDATE" ] && [ -f "$CANDIDATE/$SHARED_FILE" ] && [ -s "$CANDIDATE/$SHARED_FILE" ]; then
+      SEED_SOURCE="$CANDIDATE"
+      break
+    fi
+  done
+  mkdir -p "$(dirname "$DEST")"
+  if [ -n "$SEED_SOURCE" ]; then
+    echo "    seeding $SHARED_FILE from $SEED_SOURCE"
+    cp -a "$SEED_SOURCE/$SHARED_FILE" "$DEST"
+  else
+    echo "    $SHARED_FILE not found with real content in any candidate - refresh-registry will populate it on its next run"
+    echo '{}' >"$DEST"
+  fi
+done
+
+echo "==> Linking $CHECKOUT_DIR's runtime-state files into shared/"
+for SHARED_FILE in $SHARED_FILES; do
+  TARGET="$CHECKOUT_DIR/$SHARED_FILE"
+  rm -f "$TARGET"
+  mkdir -p "$(dirname "$TARGET")"
+  ln -sfn "$SHARED_DIR/$SHARED_FILE" "$TARGET"
 done
 
 echo "==> Setting ownership on the code tree (root:$ADMIN_GROUP, read-only for everyone else)"
