@@ -1591,3 +1591,97 @@ total 36
 [nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo cat /opt/automation/catalyst_job_scheduler/config/catalyst_centers.json
 {}
 [nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ 
+░░ Defined-By: systemd
+░░ Support: https://access.redhat.com/support
+░░ 
+░░ The unit catalyst-job-registry-refresh.service has successfully entered the 'dead' state.
+Dec 22 10:50:06 asbcolnai01 systemd[1]: Finished catalyst_job_scheduler - refresh config/catalyst_centers.json from NetBox.
+░░ Subject: A start job for unit catalyst-job-registry-refresh.service has finished successfully
+░░ Defined-By: systemd
+░░ Support: https://access.redhat.com/support
+░░ 
+░░ A start job for unit catalyst-job-registry-refresh.service has finished successfully.
+░░ 
+░░ The job identifier is 75234.
+Dec 23 03:07:56 asbcolnai01 systemd[1]: Starting catalyst_job_scheduler - refresh config/catalyst_centers.json from NetBox...
+░░ Subject: A start job for unit catalyst-job-registry-refresh.service has begun execution
+░░ Defined-By: systemd
+░░ Support: https://access.redhat.com/support
+░░ 
+░░ A start job for unit catalyst-job-registry-refresh.service has begun execution.
+░░ 
+░░ The job identifier is 95312.
+Dec 23 03:07:57 asbcolnai01 catalyst-job-helper[535721]: {"status": "refreshed", "added": [], "removed": [], "changed": [], "total": 0}
+Dec 23 03:07:57 asbcolnai01 systemd[1]: catalyst-job-registry-refresh.service: Deactivated successfully.
+░░ Subject: Unit succeeded
+░░ Defined-By: systemd
+░░ Support: https://access.redhat.com/support
+░░ 
+░░ The unit catalyst-job-registry-refresh.service has successfully entered the 'dead' state.
+Dec 23 03:07:57 asbcolnai01 systemd[1]: Finished catalyst_job_scheduler - refresh config/catalyst_centers.json from NetBox.
+░░ Subject: A start job for unit catalyst-job-registry-refresh.service has finished successfully
+░░ Defined-By: systemd
+░░ Support: https://access.redhat.com/support
+░░ 
+░░ A start job for unit catalyst-job-registry-refresh.service has finished successfully.
+░░ 
+░░ The job identifier is 95312.
+[nedplame@asbcolnai01 catalyst_job_scheduler]$ 
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ cd ../
+[nedplame@asbcolnai01 automation]$ ls -l
+total 20
+lrwxrwxrwx  1 root     root                67 Oct 21 10:39 AWS_Prefix_update -> /opt/automation/releases/AWS_Prefix_update/v2.0.0/AWS_Prefix_update
+drwxrwsr-x 17 root     netauto-operators 4096 Oct 21 10:29 AWS_Prefix_update-workdir
+lrwxrwxrwx  1 root     root                77 Dec 21 11:06 catalyst_job_scheduler -> /opt/automation/releases/catalyst_job_scheduler/v0.1.4/catalyst_job_scheduler
+drwxr-xr-x 17 nedplame netauto-admins    4096 Dec 21 10:47 catalyst_job_scheduler-workdir
+lrwxrwxrwx  1 root     root               107 Oct  9 10:12 Firewall_Block_Unblock_Glob_Blacklist -> /opt/automation/releases/Firewall_Block_Unblock_Glob_Blacklist/v1.2.2/Firewall_Block_Unblock_Glob_Blacklist
+drwxrwsr-x 15 root     netauto-operators 4096 Oct 12 05:53 Firewall_Block_Unblock_Glob_Blacklist-workdir
+drwxrwsr-x 12 root     netauto-operators 4096 Dec 22 09:24 netauto
+drwxrwxr-x 19 root     netauto-admins    4096 Dec 21 11:03 Netbox_Device_Discovery
+drwxrwxr-x  6 root     netauto-operators  120 Dec 17 04:28 releases
+drwxr-xr-x  4 root     root                61 Dec  9 10:49 shared
+[nedplame@asbcolnai01 automation]$ 
+[nedplame@asbcolnai01 automation]$ 
+[nedplame@asbcolnai01 automation]$ 
+[nedplame@asbcolnai01 automation]$ 
+[nedplame@asbcolnai01 automation]$ ^C
+[nedplame@asbcolnai01 automation]$ cd catalyst_job_scheduler
+[nedplame@asbcolnai01 catalyst_job_scheduler]$ netauto catalyst_job list-catalyst-centers
+? Select environment: production
+$ (cd /opt/automation/catalyst_job_scheduler && /opt/automation/catalyst_job_scheduler/bin/catalyst-job-netauto-entrypoint list-catalyst-centers --env production --request '{}')
+{"catalyst_centers": []}
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ less inventories/production/netbox_catalyst_centers.yml 
+---
+plugin: netbox.netbox.nb_inventory
+api_endpoint: https://netbox.corp.suth.com
+token: "{{netbox_corp_api_read_token}}"
+validate_certs: false
+config_context: false
+group_names_raw: true
+group_by:
+  - sites
+  - tags
+device_query_filters:
+ - has_primary_ip: 'true'
+ - status: 'active'
+
+query_filters:
+  - role: "net-catalyst-center"
+compose:
+  ansible_network_os: tags[0].slug
+  role: role.slug
+  proxy: tags[2].slug
+  base_url: custom_fields.cf_field_base_url
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo less authentication/netbox_auth.yml
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo less config/catalyst_center_credentials.yml
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ ansible-vault decrypt --vault-password-file bin/catalyst-job-vault-pass-script authentication/netbox_auth.yml
+ERROR! Unable to read source file (/opt/automation/catalyst_job_scheduler-workdir/authentication/netbox_auth.yml): [Errno 13] Permission denied: '/opt/automation/catalyst_job_scheduler-workdir/authentication/netbox_auth.yml'
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo ansible-vault decrypt --vault-password-file bin/catalyst-job-vault-pass-script authentication/netbox_auth.yml
+Decryption successful
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo less authentication/netbox_auth.yml
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ less authentication/pass.yml
+authentication/pass.yml: Permission denied
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo less authentication/pass.yml
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo ansible-vault  encrypt --vault-password-file bin/catalyst-job-vault-pass-script authentication/netbox_auth.yml
+Encryption successful
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo less authentication/netbox_auth.yml
