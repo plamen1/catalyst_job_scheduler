@@ -1716,3 +1716,83 @@ IDTENTICAL
 [nedplame@asbcolnai01 catalyst_job_scheduler]$ 
 [nedplame@asbcolnai01 catalyst_job_scheduler]$ 
 [nedplame@asbcolnai01 catalyst_job_scheduler]$ cd /opt/automation/catalyst_job_scheduler-workdir/
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo  ansible-inventory  -i inventories/production/netbox_catalyst_centers.yml  --vault-password-file bin/catalyst-job-vault-pass-script -e "@authentication/netbox_auth.yml" --list  -vvv
+ansible-inventory [core 2.14.18]
+  config file = /etc/ansible/ansible.cfg
+  configured module search path = ['/root/.ansible/plugins/modules', '/usr/share/ansible/plugins/modules']
+  ansible python module location = /usr/lib/python3.9/site-packages/ansible
+  ansible collection location = /root/.ansible/collections:/usr/share/ansible/collections
+  executable location = /bin/ansible-inventory
+  python version = 3.9.25 (main, Nov 26 2026, 00:00:00) [GCC 11.5.0 20240719 (Red Hat 11.5.0-17)] (/usr/bin/python3)
+  jinja version = 3.1.2
+  libyaml = True
+Using /etc/ansible/ansible.cfg as config file
+host_list declined parsing /opt/automation/catalyst_job_scheduler-workdir/inventories/production/netbox_catalyst_centers.yml as it did not pass its verify_file() method
+script declined parsing /opt/automation/catalyst_job_scheduler-workdir/inventories/production/netbox_catalyst_centers.yml as it did not pass its verify_file() method
+Using inventory plugin 'ansible_collections.netbox.netbox.plugins.inventory.nb_inventory' to process inventory source '/opt/automation/catalyst_job_scheduler-workdir/inventories/production/netbox_catalyst_centers.yml'
+toml declined parsing /opt/automation/catalyst_job_scheduler-workdir/inventories/production/netbox_catalyst_centers.yml as it did not pass its verify_file() method
+[WARNING]:  * Failed to parse /opt/automation/catalyst_job_scheduler-workdir/inventories/production/netbox_catalyst_centers.yml with auto plugin: pytz must be installed to use this plugin
+  File "/usr/lib/python3.9/site-packages/ansible/inventory/manager.py", line 293, in parse_source
+    plugin.parse(self._inventory, self._loader, source, cache=cache)
+  File "/usr/lib/python3.9/site-packages/ansible/plugins/inventory/auto.py", line 59, in parse
+    plugin.parse(inventory, loader, path, cache=cache)
+  File "/usr/lib/python3.9/site-packages/ansible_collections/netbox/netbox/plugins/inventory/nb_inventory.py", line 2039, in parse
+    self.main()
+  File "/usr/lib/python3.9/site-packages/ansible_collections/netbox/netbox/plugins/inventory/nb_inventory.py", line 1889, in main
+    raise_from(
+  File "<string>", line 3, in raise_from
+[WARNING]:  * Failed to parse /opt/automation/catalyst_job_scheduler-workdir/inventories/production/netbox_catalyst_centers.yml with yaml plugin: Plugin configuration YAML file, not YAML inventory
+  File "/usr/lib/python3.9/site-packages/ansible/inventory/manager.py", line 293, in parse_source
+    plugin.parse(self._inventory, self._loader, source, cache=cache)
+  File "/usr/lib/python3.9/site-packages/ansible/plugins/inventory/yaml.py", line 114, in parse
+    raise AnsibleParserError('Plugin configuration YAML file, not YAML inventory')
+[WARNING]:  * Failed to parse /opt/automation/catalyst_job_scheduler-workdir/inventories/production/netbox_catalyst_centers.yml with ini plugin: Invalid host pattern '---' supplied, '---' is normally a sign this is a YAML file.
+  File "/usr/lib/python3.9/site-packages/ansible/inventory/manager.py", line 293, in parse_source
+    plugin.parse(self._inventory, self._loader, source, cache=cache)
+  File "/usr/lib/python3.9/site-packages/ansible/plugins/inventory/ini.py", line 137, in parse
+    raise AnsibleParserError(e)
+[WARNING]: Unable to parse /opt/automation/catalyst_job_scheduler-workdir/inventories/production/netbox_catalyst_centers.yml as an inventory source
+[WARNING]: No inventory was parsed, only implicit localhost is available
+{
+    "_meta": {
+        "hostvars": {}
+    },
+    "all": {
+        "children": [
+            "ungrouped"
+        ]
+    }
+}
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ git branch
+* (HEAD detached at v0.1.4)
+  main
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ 
+#!/usr/bin/env bash
+# ansible-vault "vault password script" (docs/adr/0014) - executed by
+# `ansible-vault view --vault-password-file=<this file>` whenever
+# `vault_pass_path` resolves here (helper/cli.py's build_context, the
+# branch taken when there's no systemd LoadCredentialEncrypted=
+# context to read from instead - netauto-svc's own direct, non-unit
+# `status`/`preview`/`list-templates` calls, docs/adr/0008). This is an
+# ansible-core feature, not something built for this tool specifically
+# - "if the vault password file is executable, run it and use its own
+# stdout as the password" (see ansible-vault's own docs on vault
+# password client scripts). Never prints anything but the password
+# itself to stdout - any error/diagnostic goes to stderr instead, per
+# that same convention, so a caller capturing this script's stdout as
+# the password can never accidentally capture a human-readable error
+# message as if it were the real key.
+#
+# Deliberately NOT systemd-creds decrypt run directly as whichever
+# account called this script (netauto-svc) - that account has no
+# access to the sealing key (host-key file or TPM2) and shouldn't;
+# granting it that would be a bigger privilege than the one this
+# removes (see docs/adr/0014's own "Alternatives considered"). `sudo
+# -n` escalates ONLY the one fixed, wildcard-free command below -
+# deploy/sudoers.d/netauto-svc's own grant - never an interactive
+# prompt (`-n`): if sudoers isn't configured for this exact command,
+# this fails loud immediately instead of hanging.
+set -euo pipefail
+
+exec sudo -n /usr/bin/systemd-creds decrypt --name=vault_pass /etc/catalyst-center-automation-svc/vault_pass.cred
+bin/catalyst-job-vault-pass-script (END)
