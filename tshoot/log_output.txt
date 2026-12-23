@@ -1141,3 +1141,29 @@ error: list-templates failed: no credential entry for 'inmum-catalyst-center' in
 $ (cd /opt/automation/catalyst_job_scheduler && /opt/automation/catalyst_job_scheduler/bin/catalyst-job-netauto-entrypoint list-catalyst-centers --env production --request '{}')
 {"catalyst_centers": [{"key": "inmum-catalyst-center", "base_url": "https://10.90.230.12/"}, {"key": "usvax-catalyst-center", "base_url": "https://10.61.252.108/"}]}
 [nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ 
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ cd ../catalyst_job_scheduler
+[nedplame@asbcolnai01 catalyst_job_scheduler]$ 
+[nedplame@asbcolnai01 catalyst_job_scheduler]$ 
+[nedplame@asbcolnai01 catalyst_job_scheduler]$ pwd
+/opt/automation/catalyst_job_scheduler
+[nedplame@asbcolnai01 catalyst_job_scheduler]$ cd ../
+[nedplame@asbcolnai01 automation]$ ls -la
+total 24
+drwxr-xr-x   9 root     netauto-operators 4096 Dec 23 05:32 .
+drwxr-xr-x.  8 root     root               126 Aug 11 08:18 ..
+lrwxrwxrwx   1 root     root                67 Oct 21 10:39 AWS_Prefix_update -> /opt/automation/releases/AWS_Prefix_update/v2.0.0/AWS_Prefix_update
+drwxrwsr-x  17 root     netauto-operators 4096 Oct 21 10:29 AWS_Prefix_update-workdir
+lrwxrwxrwx   1 root     root                77 Dec 23 05:32 catalyst_job_scheduler -> /opt/automation/releases/catalyst_job_scheduler/v0.1.7/catalyst_job_scheduler
+drwxr-xr-x  17 nedplame netauto-admins    4096 Dec 23 05:30 catalyst_job_scheduler-workdir
+lrwxrwxrwx   1 root     root               107 Oct  9 10:12 Firewall_Block_Unblock_Glob_Blacklist -> /opt/automation/releases/Firewall_Block_Unblock_Glob_Blacklist/v1.2.2/Firewall_Block_Unblock_Glob_Blacklist
+drwxrwsr-x  15 root     netauto-operators 4096 Oct 12 05:53 Firewall_Block_Unblock_Glob_Blacklist-workdir
+drwxrwsr-x  12 root     netauto-operators 4096 Dec 22 09:24 netauto
+drwxrwxr-x  19 root     netauto-admins    4096 Dec 21 11:03 Netbox_Device_Discovery
+drwxrwxr-x   6 root     netauto-operators  120 Dec 17 04:28 releases
+drwxr-xr-x   4 root     root                61 Dec  9 10:49 shared
+
+nedplame@asbcolnai01 catalyst_job_scheduler]$ netauto catalyst_job list-catalyst-centers
+? Select environment: production
+$ (cd /opt/automation/catalyst_job_scheduler && /opt/automation/catalyst_job_scheduler/bin/catalyst-job-netauto-entrypoint list-catalyst-centers --env production --request '{}')
+{"catalyst_centers": []}
+
