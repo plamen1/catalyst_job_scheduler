@@ -1167,3 +1167,59 @@ nedplame@asbcolnai01 catalyst_job_scheduler]$ netauto catalyst_job list-catalyst
 $ (cd /opt/automation/catalyst_job_scheduler && /opt/automation/catalyst_job_scheduler/bin/catalyst-job-netauto-entrypoint list-catalyst-centers --env production --request '{}')
 {"catalyst_centers": []}
 
+==> Verifying the checkout is exactly tag v0.1.8 (not a same-named branch)
+==> Sanity-checking YAML in the new checkout
+==> Ensuring shared/ runtime-state directories exist (/opt/automation/shared/catalyst_job_scheduler)
+==> Linking /opt/automation/releases/catalyst_job_scheduler/v0.1.8/catalyst_job_scheduler's runtime-state paths into shared/
+==> Ensuring shared/ runtime-state files exist (/opt/automation/shared/catalyst_job_scheduler)
+    seeding config/catalyst_centers.json from /opt/automation/releases/catalyst_job_scheduler/v0.1.7/catalyst_job_scheduler
+==> Linking /opt/automation/releases/catalyst_job_scheduler/v0.1.8/catalyst_job_scheduler's runtime-state files into shared/
+==> Setting ownership on the code tree (root:netauto-admins, read-only for everyone else)
+==> Narrowing credential-bearing paths (root:catalyst-job-vault, no 'other' access)
+==> Creating this release's own .venv and installing the package into it
+==> Installing requirements.yml's Galaxy collections (refresh-registry only)
+Starting galaxy collection install process
+[WARNING]: The specified collections path '/opt/automation/releases/catalyst_job_scheduler/v0.1.8/catalyst_job_scheduler/.ansible/collections' is not part of the configured Ansible collections paths
+'/root/.ansible/collections:/usr/share/ansible/collections'. The installed collection will not be picked up in an Ansible run, unless within a playbook-adjacent collections directory.
+Process install dependency map
+Starting collection install process
+Downloading https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/artifacts/netbox-netbox-3.24.0.tar.gz to /root/.ansible/tmp/ansible-local-559561cnyyscum/tmp2cx5bpor/netbox-netbox-3.24.0-pbtgpo9l
+Installing 'netbox.netbox:3.24.0' to '/opt/automation/releases/catalyst_job_scheduler/v0.1.8/catalyst_job_scheduler/.ansible/collections/ansible_collections/netbox/netbox'
+netbox.netbox:3.24.0 was installed successfully
+==> Setting ownership on shared/ runtime state (/opt/automation/shared/catalyst_job_scheduler)
+==> Switching live symlink: /opt/automation/catalyst_job_scheduler -> /opt/automation/releases/catalyst_job_scheduler/v0.1.8/catalyst_job_scheduler
+==> Live: v0.1.8
+==> Pruning old releases (keeping the last 5, plus whichever is live)
+==> Done. /opt/automation/catalyst_job_scheduler now points at v0.1.8.
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ 
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ 
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ 
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ netauto catalyst_job list-catalyst-centers
+? Select environment: production
+$ (cd /opt/automation/catalyst_job_scheduler && /opt/automation/catalyst_job_scheduler/bin/catalyst-job-netauto-entrypoint list-catalyst-centers --env production --request '{}')
+Traceback (most recent call last):
+  File "/usr/lib64/python3.9/runpy.py", line 197, in _run_module_as_main
+    return _run_code(code, main_globals, None,
+  File "/usr/lib64/python3.9/runpy.py", line 87, in _run_code
+    exec(code, run_globals)
+  File "/opt/automation/releases/catalyst_job_scheduler/v0.1.8/catalyst_job_scheduler/helper/cli.py", line 306, in <module>
+    run()
+  File "/opt/automation/releases/catalyst_job_scheduler/v0.1.8/catalyst_job_scheduler/helper/cli.py", line 302, in run
+    sys.exit(main(sys.argv[1:]))
+  File "/opt/automation/releases/catalyst_job_scheduler/v0.1.8/catalyst_job_scheduler/helper/cli.py", line 284, in main
+    ctx = build_context(verb, repo_root=repo_root, registry_path=registry_path)
+  File "/opt/automation/releases/catalyst_job_scheduler/v0.1.8/catalyst_job_scheduler/helper/cli.py", line 115, in build_context
+    cc_registry.load_registry(registry_path) if verb in _NEEDS_REGISTRY else {}
+  File "/opt/automation/releases/catalyst_job_scheduler/v0.1.8/catalyst_job_scheduler/helper/cc_registry.py", line 70, in load_registry
+    raw_text = path.read_text(encoding="utf-8")
+  File "/usr/lib64/python3.9/pathlib.py", line 1194, in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+  File "/usr/lib64/python3.9/pathlib.py", line 1180, in open
+    return io.open(self, mode, buffering, encoding, errors, newline,
+  File "/usr/lib64/python3.9/pathlib.py", line 1038, in _opener
+    return self._accessor.open(self, flags, mode)
+PermissionError: [Errno 13] Permission denied: '/opt/automation/catalyst_job_scheduler/config/catalyst_centers.json'
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ git branch
+* (HEAD detached at v0.1.8)
+  main
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ 
