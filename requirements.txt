@@ -26,6 +26,18 @@ ansible-core>=2.15,<3
 # (same dependency doc 14 §14.9 step 3 already names for the OTHER
 # tools that use that collection).
 pynetbox>=7,<8
+# nb_inventory (requirements.yml's netbox.netbox collection, the
+# `refresh-registry` plugin itself) also needs this directly - NOT
+# pulled in by `ansible-galaxy collection install` (that only installs
+# the collection's own Ansible content, never its Python package
+# deps). Its absence here is a real, confirmed-on-a-real-host gap, not
+# a theoretical one - see docs/findings/netbox-registry-refresh.md.
+# Without it, `nb_inventory` fails to parse at all ("pytz must be
+# installed to use this plugin"), but `ansible-inventory` still exits
+# 0 with a valid-but-empty `_meta.hostvars`, which
+# `netbox_registry.fetch_registry_from_netbox` has no way to tell
+# apart from a real "role filter matched zero devices" result.
+pytz>=2021.1
 # helper/cc_client.py's own real M4 implementation - plain REST calls
 # against Catalyst Center's documented API, not the cisco.catalystcenter
 # Ansible collection (checked directly, 2026-12-08: no confirmed preview/
