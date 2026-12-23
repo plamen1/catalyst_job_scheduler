@@ -1390,13 +1390,19 @@ this stage — left as a stub per doc 10 §10.4.
       from the stubbed shape, or it will need rewriting anyway.
 - [ ] `docs/demo-scenarios.md` — not started.
 - [x] ADR for every foundational/guardrail decision — see `docs/adr/`
-      (twelve as of 2026-12-08: no approval gate, no catch-up firing,
-      initial job/account/HA scoping, recurring jobs + template-owned
-      switches, recurring-only v1, authentication architecture,
-      Catalyst Center instance registry, vault-backed credentials +
-      privilege split, NetBox-sourced registry refresh, M4's HTTP
-      client, template-tag device resolution, dedicated (not shared)
-      vault-pass) — all written before any code that depends on them.
+      (seventeen as of 2026-12-23: no approval gate, no catch-up
+      firing, initial job/account/HA scoping, recurring jobs +
+      template-owned switches, recurring-only v1, authentication
+      architecture, Catalyst Center instance registry, vault-backed
+      credentials + privilege split, NetBox-sourced registry refresh,
+      M4's HTTP client, template-tag device resolution, dedicated (not
+      shared) vault-pass, deploy post-and-poll, sealed vault-pass
+      (`systemd-creds`), missed-job sweep + Webex-only notifier,
+      Webex room/syslog split to plain config, and
+      [ADR-0017](adr/0017-testing-against-workdir-without-touching-production.md)
+      — how `-workdir` testing stays isolated from the live release,
+      and why `arm` has no safe isolated test path) — all written
+      before any code that depends on them.
 
 ## Version-control tasks
 
