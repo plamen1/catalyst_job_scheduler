@@ -1450,9 +1450,11 @@ of 2026-12-02:
   `config/catalyst_centers.json`, one entry per instance. **Narrowed
   further 2026-12-08** (ADR-0009): that file now refreshes from NetBox
   (devices with role `net-catalyst-center`) instead of being hand-
-  maintained - the real instance count is however many such devices
-  exist in NetBox, confirmed the moment `refresh-registry` first runs
-  for real, not yet run on any real host.
+  maintained. **Confirmed 2026-12-23**: 2 real instances
+  (`usvax-catalyst-center`, `inmum-catalyst-center`) - see
+  [docs/findings/netbox-registry-refresh.md](findings/netbox-registry-refresh.md)
+  for the real bug (`pytz` missing from `requirements.txt`) that first
+  had to be fixed before `refresh-registry` could actually see them.
 - **Moot as of 2026-12-08** (ADR-0008): whether `systemd-creds`'s
   `--name=` binding adds anything beyond the swap protection one-file-
   per-instance naming already gave informally — `systemd-creds` has no
@@ -1474,9 +1476,9 @@ of 2026-12-02:
 - **Settled 2026-12-08** (ADR-0009): the real NetBox device-role filter
   is `role: 'net-catalyst-center'` in `query_filters`, per the tool
   owner's own committed `inventories/production/netbox_catalyst_centers.yml`
-  - not re-derived, consumed as-is via `ansible-inventory`. Still
-  genuinely unverified in the sense that `refresh-registry` has not
-  actually run against the real NetBox instance yet.
+  - not re-derived, consumed as-is via `ansible-inventory`. **Verified
+  for real 2026-12-23** - see
+  [docs/findings/netbox-registry-refresh.md](findings/netbox-registry-refresh.md).
 - **Settled 2026-12-21** (ADR-0015): the missed-job sweep's own cadence
   (5 minutes) and grace period (`FIRE_TOLERANCE` + 5-minute buffer,
   `helper/dispatch.py`'s `SWEEP_GRACE_PERIOD`) are derived from M4's
