@@ -8,13 +8,12 @@ group_names_raw: true
 group_by:
   - sites
   - tags
-  - manufacturers
 device_query_filters:
  - has_primary_ip: 'true'
  - status: 'active'
 
 query_filters:
-  - role: 'net-catalyst-center'
+  - role: "net-catalyst-center"
 compose:
   ansible_network_os: tags[0].slug
   role: role.slug
