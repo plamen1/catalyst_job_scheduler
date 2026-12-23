@@ -1309,17 +1309,36 @@ test. Not reachable yet.
 
 ## T3 — CLI self-service
 
-- [ ] Interactive select prompts for Catalyst Center and template (both
+- [x] Interactive select prompts for Catalyst Center and template (both
       resolved from live lists, never typed free text per the scoping
       decision below) — this is `netauto`'s job once this tool is wired
-      in as a domain. Not done yet. (No switch-selection prompt needed —
-      switches are no longer a job input, see
-      [ADR-0004](adr/0004-recurring-jobs-and-template-owned-switches.md).)
-- [ ] Prompts for recurrence shape (frequency/time/timezone/weekdays or
+      in as a domain. Built 2026-12-23 in `netauto`'s own
+      `src/netauto/cli.py` (`_prompt_for_catalyst_center`/
+      `_prompt_for_template`, fed by a new `dispatch.run_capture()` that
+      parses `list-catalyst-centers`/`list-templates`'s own JSON output
+      instead of streaming it) — `--catalyst-center`/`--template-id`
+      stay as flags for scripted use; omit either to pick interactively.
+      (No switch-selection prompt — switches are no longer a job input,
+      see [ADR-0004](adr/0004-recurring-jobs-and-template-owned-switches.md).)
+- [x] Prompts for recurrence shape (frequency/time/timezone/weekdays or
       day-of-month/start-date/end-date) — every job is recurring in v1,
       so this prompt is not conditional on anything (see
       [ADR-0005](adr/0005-recurring-only-v1-defer-one-shot-and-run-now.md)).
-      Not built.
+      Built 2026-12-23 alongside the picker above (same `netauto`
+      commit) — `--frequency`/`--weekday`/`--day-of-month`/`--time`/
+      `--timezone` are each independently promptable when omitted;
+      `--start-date`/`--end-date` stay flag-only (their *absence* is
+      already meaningful per the schema - "next cadence match"/
+      "indefinite" - so forcing a prompt for them would just add
+      friction for the common no-value case). **Timezone is a required,
+      per-job IANA name, deliberately never defaulted to the automation
+      VM's own Eastern zone** (ADR-0004's existing "no silent
+      naive-means-UTC" decision) - devices a template fires against can
+      sit in a different timezone than the VM or Catalyst Center itself.
+      The interactive prompt offers a curated shortlist of the real
+      zones this org's managed sites sit in, plus an "Other" escape
+      hatch validated against the real IANA database - see `netauto`'s
+      own `docs/projects/catalyst_job.md` for the exact shortlist.
 - [ ] `list`/`stop` commands for recurring jobs — agreed as in-scope for
       v1 (see [ADR-0003](adr/0003-initial-job-account-and-ha-scoping.md)),
       renamed from `cancel` to `stop` per ADR-0004. Not built. `stop`
