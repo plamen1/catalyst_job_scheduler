@@ -1223,3 +1223,12 @@ PermissionError: [Errno 13] Permission denied: '/opt/automation/catalyst_job_sch
 * (HEAD detached at v0.1.8)
   main
 [nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ 
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ netauto catalyst_job list-templates --catalyst-center inmum-catalyst-center
+? Select environment: production
+$ (cd /opt/automation/catalyst_job_scheduler && /opt/automation/catalyst_job_scheduler/bin/catalyst-job-netauto-entrypoint list-templates --env production --request '{"catalyst_center": "inmum-catalyst-center"}')
+WARNING: TLS verification is DISABLED for this Catalyst Center call (config/tls_policy.json 'verify': false) - see docs/adr/0008
+/opt/automation/catalyst_job_scheduler/.venv/lib64/python3.9/site-packages/urllib3/connectionpool.py:1097: InsecureRequestWarning: Unverified HTTPS request is being made to host '10.90.230.12'. Adding certificate verification is strongly advised. See: https://urllib3.readthedocs.io/en/latest/advanced-usage.html#tls-warnings
+  warnings.warn(
+/opt/automation/catalyst_job_scheduler/.venv/lib64/python3.9/site-packages/urllib3/connectionpool.py:1097: InsecureRequestWarning: Unverified HTTPS request is being made to host '10.90.230.12'. Adding certificate verification is strongly advised. See: https://urllib3.readthedocs.io/en/latest/advanced-usage.html#tls-warnings
+  warnings.warn(
+{"templates": [{"name": "TEST_VLAN_CHANGE", "projectName": "Auto-Switchport-VLAN-Change", "projectId": "2b381a2f-0649-4199-9005-63a67b46bcda", "templateId": "1eb3d00f-ad7c-4c8a-b2d9-34914c3c28a6", "versionsInfo": [{"id": "f95c4b3e-86f4-42c9-ac20-19428fe784d8", "description": "", "author": "nedplame", "version": "3", "versionComment": "", "versionTime": 1796832483593}, {"id": "2f3d5557-a310-469b-94cd-164e4620eb1e", "description": "", "author": "nedplame", "version": "4", "versionComment": "", "versionTime": 1796834203918}, {"id": "c807676b-8acd-4838-8b3c-85eb0e17b6c2", "description": "", "author": "nedplame", "version": "1", "versionComment": "", "versionTime": 1796831035298}, {"id": "2d61b0a8-7823-4ec1-8eb2-f2b3db4c58b7", "description": "", "author": "nedplame", "version": "2", "ve
