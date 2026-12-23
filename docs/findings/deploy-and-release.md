@@ -34,20 +34,30 @@ Fixed same day: added a second, file-aware mechanism
 (`SHARED_FILES="config/catalyst_centers.json"`, with its own
 seed-once-then-symlink loop mirroring `SHARED_PATHS`'s, since a plain
 file can't pass that loop's own `-d`/`ls -A` directory checks or
-survive an `mkdir -p` on its own path). Deliberately did **not**
-extend the `var/`-specific ownership/setgid/ACL machinery
-(`chown gnoc-service:gnoc-service`, `2750`, the `netauto-operators`/
-`netauto-svc` ACL grants) to this new file — `config/catalyst_centers.json`
-is written by `refresh-registry` (root-run) and is explicitly
-documented elsewhere (README, "Narrowing credential-bearing paths")
-as one of the genuinely non-secret files inside `config/` that
-doesn't get narrowed, so the plain `0755`/`0644` a bare `mkdir -p`/
-the existing generic `find ... -type f -exec chmod 0644` pass already
-produces is the correct, already-intended posture for it — not a gap
-left to close later.
+survive an `mkdir -p` on its own path).
+
+**Second gap, caught before any real deploy, not after:** the first
+cut of this fix did *not* extend the ownership/ACL loops
+(`chown -R "$SVC_USER"`, the two `setfacl -R` passes for
+`$OPERATOR_GROUP`/`netauto-svc`) to the new `config/` directory — they
+still only iterated `$SHARED_PATHS`. That would have been a real,
+deploy-blocking regression: the script's own *unconditional*
+`find "$SHARED_DIR" -mindepth 1 -maxdepth 1 -type d -exec chmod 2750`
+pass strips "other" access from every top-level `shared/` directory
+regardless, `config/` included, so without an explicit ACL grant
+`config/` would have ended up `root:root 2750` with no entry for
+`netauto-svc` at all — `list-catalyst-centers`/`arm`/`status` would
+have hard-failed with Permission Denied the first time anyone actually
+used `v0.1.8`, since the directory's own missing "other" execute bit
+blocks traversal before the file's own `0644` mode is ever checked.
+Fixed by having each `SHARED_FILES` entry's parent directory go
+through the exact same `chown -R`/`setfacl -R` treatment a
+`SHARED_PATHS` entry already gets (`SHARED_FILE_DIRS`, derived from
+`dirname` on each `SHARED_FILES` entry) — not a special case, so this
+holds for any future file added to `SHARED_FILES` too.
 
 Not yet verified against a real redeploy with this fix in place
 (the bug was found and fixed the same session it was discovered;
 the next real `deploy.sh` run on the automation VM will be the first
 real confirmation that `config/catalyst_centers.json` actually
-survives it).
+survives it, and that `netauto-svc` can still read it afterward).

@@ -241,6 +241,26 @@ SHARED_PATHS="var"
 # header comment above already describes for var/, just never applied
 # here too. See docs/findings/netbox-registry-refresh.md.
 SHARED_FILES="config/catalyst_centers.json"
+# Real gap in the first cut of this fix, caught before any real deploy:
+# the ownership/ACL loops below (chown -R "$SVC_USER", the two setfacl
+# -R passes for $OPERATOR_GROUP/netauto-svc) only ever iterated
+# $SHARED_PATHS - and the unconditional `find "$SHARED_DIR" -type d
+# -exec chmod 2750` a few lines down strips "other" access from EVERY
+# top-level shared/ dir regardless, config/ included. Without this,
+# config/ would end up root:root 2750 with no ACL grant at all -
+# netauto-svc (no sudo, docs/adr/0008) couldn't even traverse into it,
+# so `list-catalyst-centers`/`arm`/`status` would hard-fail with
+# Permission Denied the moment v0.1.8 actually got used, despite the
+# file itself being readable (the directory's own missing x bit for
+# "other" blocks it first). Treating each SHARED_FILES entry's parent
+# directory the same as a SHARED_PATHS entry for ownership/ACL purposes
+# (chown -R/setfacl -R on the whole dir, not just the one file) is the
+# simplest correct fix - harmless even once there's more than one file
+# under the same parent.
+SHARED_FILE_DIRS=""
+for SHARED_FILE in $SHARED_FILES; do
+  SHARED_FILE_DIRS="$SHARED_FILE_DIRS $(dirname "$SHARED_FILE")"
+done
 
 LIVE_LINK="$BASE_DIR/$REPO_NAME"
 # Scoped under releases/$REPO_NAME/, not a flat releases/ - see the
@@ -513,7 +533,7 @@ fi
 
 echo "==> Setting ownership on shared/ runtime state ($SHARED_DIR)"
 if id "$SVC_USER" >/dev/null 2>&1; then
-  for SHARED_PATH in $SHARED_PATHS; do
+  for SHARED_PATH in $SHARED_PATHS $SHARED_FILE_DIRS; do
     chown -R "$SVC_USER:$SVC_USER" "$SHARED_DIR/$SHARED_PATH"
   done
   # setgid on directories so anything $SVC_USER writes at runtime
@@ -527,7 +547,7 @@ if id "$SVC_USER" >/dev/null 2>&1; then
   find "$SHARED_DIR" -mindepth 1 -maxdepth 1 -type d -exec chmod 2750 {} +
   find "$SHARED_DIR" -type f -exec chmod 0644 {} +
   if command -v setfacl >/dev/null 2>&1 && getent group "$OPERATOR_GROUP" >/dev/null 2>&1; then
-    for SHARED_PATH in $SHARED_PATHS; do
+    for SHARED_PATH in $SHARED_PATHS $SHARED_FILE_DIRS; do
       setfacl -R -m "g:${OPERATOR_GROUP}:rX" "$SHARED_DIR/$SHARED_PATH"
       setfacl -R -d -m "g:${OPERATOR_GROUP}:rX" "$SHARED_DIR/$SHARED_PATH"
     done
@@ -548,7 +568,7 @@ if id "$SVC_USER" >/dev/null 2>&1; then
   # exactly the case an ACL exists for - more than one user/group
   # needs its own distinct grant on the same path.
   if command -v setfacl >/dev/null 2>&1 && id netauto-svc >/dev/null 2>&1; then
-    for SHARED_PATH in $SHARED_PATHS; do
+    for SHARED_PATH in $SHARED_PATHS $SHARED_FILE_DIRS; do
       setfacl -R -m "u:netauto-svc:rX" "$SHARED_DIR/$SHARED_PATH"
       setfacl -R -d -m "u:netauto-svc:rX" "$SHARED_DIR/$SHARED_PATH"
     done
