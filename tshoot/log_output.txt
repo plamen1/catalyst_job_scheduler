@@ -1685,3 +1685,34 @@ authentication/pass.yml: Permission denied
 [nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo ansible-vault  encrypt --vault-password-file bin/catalyst-job-vault-pass-script authentication/netbox_auth.yml
 Encryption successful
 [nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo less authentication/netbox_auth.yml
+[nedplame@asbcolnai01 catalyst_job_scheduler]$ pwd
+/opt/automation/releases/catalyst_job_scheduler/v0.1.4/catalyst_job_scheduler
+[nedplame@asbcolnai01 catalyst_job_scheduler]$ sudo ansible-vault  decrypt --vault-password-file bin/catalyst-job-vault-pass-script authentication/netbox_auth.yml
+Decryption successful
+[nedplame@asbcolnai01 catalyst_job_scheduler]$ sudo ansible-vault  encrypt --vault-password-file bin/catalyst-job-vault-pass-script authentication/netbox_auth.yml
+Encryption successful
+[nedplame@asbcolnai01 catalyst_job_scheduler]$ 
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo ansible-vault  decrypt --vault-password-file bin/catalyst-job-vault-pass-script authentication/netbox_auth.yml > /tmp/live_auth_v1.0.4.txt
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo less uthentication/netbox_auth.yml
+uthentication/netbox_auth.yml: No such file or directory
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo less authentication/netbox_auth.yml
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo ansible-vault encrypt --vault-password-file bin/catalyst-job-vault-pass-script authentication/netbox_auth.yml
+Encryption successful
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ mv /tmp/live_auth_v1.0.4.txt /tmp/workdir.txt
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ 
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ cd /opt/automation/releases/catalyst_job_scheduler/v0.1.4/catalyst_job_scheduler
+[nedplame@asbcolnai01 catalyst_job_scheduler]$ pwd
+/opt/automation/releases/catalyst_job_scheduler/v0.1.4/catalyst_job_scheduler
+[nedplame@asbcolnai01 catalyst_job_scheduler]$ sudo ansible-vault  decrypt --vault-password-file bin/catalyst-job-vault-pass-script authentication/netbox_auth.yml > /tmp/live_auth_v1.0.4.txt
+
+[nedplame@asbcolnai01 catalyst_job_scheduler]$ 
+[nedplame@asbcolnai01 catalyst_job_scheduler]$ 
+[nedplame@asbcolnai01 catalyst_job_scheduler]$ diff /tmp/workdir.txt /tmp/live_auth_v1.0.4.txt 
+[nedplame@asbcolnai01 catalyst_job_scheduler]$ diff /tmp/workdir.txt /tmp/live_auth_v1.0.4.txt  && echo "IDTENTICAL || echo "DIFFERENT"
+> ^C
+[nedplame@asbcolnai01 catalyst_job_scheduler]$ diff /tmp/workdir.txt /tmp/live_auth_v1.0.4.txt  && echo "IDTENTICAL" || echo "DIFFERENT"
+IDTENTICAL
+[nedplame@asbcolnai01 catalyst_job_scheduler]$ sudo shred -u /tmp/live_auth_v1.0.4.txt /tmp/workdir.txt 
+[nedplame@asbcolnai01 catalyst_job_scheduler]$ 
+[nedplame@asbcolnai01 catalyst_job_scheduler]$ 
+[nedplame@asbcolnai01 catalyst_job_scheduler]$ cd /opt/automation/catalyst_job_scheduler-workdir/
