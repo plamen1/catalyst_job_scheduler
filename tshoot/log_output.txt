@@ -1254,3 +1254,20 @@ WARNING: TLS verification is DISABLED for this Catalyst Center call (config/tls_
   fix/device-picker-invert-selects-all
   master
 [nedplame@asbcolnai01 netauto]$ 
+[nedplame@asbcolnai01 netauto]$ netauto catalyst_job preview
+? Select environment: production
+? Select a Catalyst Center: inmum-catalyst-center (https://10.90.230.12/)
+WARNING: TLS verification is DISABLED for this Catalyst Center call (config/tls_policy.json 'verify': false) - see docs/adr/0008
+/opt/automation/catalyst_job_scheduler/.venv/lib64/python3.9/site-packages/urllib3/connectionpool.py:1097: InsecureRequestWarning: Unverified HTTPS request is being made to host '10.90.230.12'. Adding certificate verification is strongly advised. See: https://urllib3.readthedocs.io/en/latest/advanced-usage.html#tls-warnings
+  warnings.warn(
+/opt/automation/catalyst_job_scheduler/.venv/lib64/python3.9/site-packages/urllib3/connectionpool.py:1097: InsecureRequestWarning: Unverified HTTPS request is being made to host '10.90.230.12'. Adding certificate verification is strongly advised. See: https://urllib3.readthedocs.io/en/latest/advanced-usage.html#tls-warnings
+  warnings.warn(
+? Select a template: TEST_VLAN_CHANGE (Auto-Switchport-VLAN-Change)
+$ (cd /opt/automation/catalyst_job_scheduler && /opt/automation/catalyst_job_scheduler/bin/catalyst-job-netauto-entrypoint preview --env production --request '{"catalyst_center": "inmum-catalyst-center", "template_id": "1eb3d00f-ad7c-4c8a-b2d9-34914c3c28a6"}')
+WARNING: TLS verification is DISABLED for this Catalyst Center call (config/tls_policy.json 'verify': false) - see docs/adr/0008
+/opt/automation/catalyst_job_scheduler/.venv/lib64/python3.9/site-packages/urllib3/connectionpool.py:1097: InsecureRequestWarning: Unverified HTTPS request is being made to host '10.90.230.12'. Adding certificate verification is strongly advised. See: https://urllib3.readthedocs.io/en/latest/advanced-usage.html#tls-warnings
+  warnings.warn(
+/opt/automation/catalyst_job_scheduler/.venv/lib64/python3.9/site-packages/urllib3/connectionpool.py:1097: InsecureRequestWarning: Unverified HTTPS request is being made to host '10.90.230.12'. Adding certificate verification is strongly advised. See: https://urllib3.readthedocs.io/en/latest/advanced-usage.html#tls-warnings
+  warnings.warn(
+{"templateId": "1eb3d00f-ad7c-4c8a-b2d9-34914c3c28a6", "cliPreview": "int gi1/0/43\ndescription \"[NETAUTO: VLAN_CHANGE TMPL: BY: AT:]\" \n", "deviceId": null, "validationErrors": [{"type": "DATA_MISSING", "message": "Mandatory param missing automation_vm"}, {"type": "DATA_MISSING", "message": "Mandatory param missing template"}, {"type": "DATA_MISSING", "message": "Mandatory param missing username"}]}
+[nedplame@asbcolnai01 netauto]$ netauto catalyst_job preivew 
