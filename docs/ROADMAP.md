@@ -1339,6 +1339,19 @@ test. Not reachable yet.
       zones this org's managed sites sit in, plus an "Other" escape
       hatch validated against the real IANA database - see `netauto`'s
       own `docs/projects/catalyst_job.md` for the exact shortlist.
+      **Real-usage finding, same day**: the raw `preview` response
+      (`cliPreview`/`validationErrors`) has no template name,
+      description, tags, or author at all - genuinely cryptic once a
+      template is picked. Fixed in `netauto` by printing a
+      `TemplateName:<name>|TemplateID:<id>|Description:<desc>|
+      Tags:<tags>|Author:<author>` summary the moment the picker
+      resolves a template, built entirely from `list-templates`' own
+      response (already fetched to populate the picker) - no second
+      API call. Also marked `list-templates` as mostly superseded for
+      interactive use: `preview`/`arm` already show this same live
+      list through their own picker, so there's no need to run it
+      first before either - kept only for scripted/non-interactive
+      callers that want the raw JSON with no picker UI.
 - [ ] `list`/`stop` commands for recurring jobs — agreed as in-scope for
       v1 (see [ADR-0003](adr/0003-initial-job-account-and-ha-scoping.md)),
       renamed from `cancel` to `stop` per ADR-0004. Not built. `stop`
