@@ -1257,6 +1257,15 @@ The guardrails below substitute for it; none are built yet.
 - [ ] Dry-run/preview before committing a template deployment — the
       preview endpoint is confirmed to exist (see T1's Idempotent-role
       item); not confirmed whether it's actually side-effect-free.
+      **2026-12-23 real-usage finding, fixed same day**: `preview()`
+      was never sending the `automation_vm`/`template`/`username`/
+      `time` params ADR-0013's templates require - Catalyst Center
+      rendered them empty and rejected the call with three
+      `DATA_MISSING` validationErrors. Fixed by sharing `deploy()`'s
+      own param-building logic (`_resolve_template_params()`) - see
+      [docs/findings/catalyst-center-preview-params.md](findings/catalyst-center-preview-params.md).
+      Also confirms the no-`deviceId` question this bullet still has
+      open above: real CLI rendered fine with none sent.
 - [ ] Authentication architecture — **decided 2026-12-02, decrypt
       plumbing built 2026-12-03 (M3)**: one CC-local master credential
       per Catalyst Center instance, `systemd-creds`-encrypted, decrypted
