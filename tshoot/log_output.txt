@@ -1129,3 +1129,15 @@ $ (cd /opt/automation/catalyst_job_scheduler && /opt/automation/catalyst_job_sch
 {"catalyst_centers": [{"key": "inmum-catalyst-center", "base_url": "https://10.90.230.12/"}, {"key": "usvax-catalyst-center", "base_url": "https://10.61.252.108/"}]}
 [nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ 
 
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ git branch
+* (HEAD detached at v0.1.7)
+  main
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ netauto catalyst_job list-templates --catalyst-center inmum-catalyst-center
+? Select environment: production
+$ (cd /opt/automation/catalyst_job_scheduler && /opt/automation/catalyst_job_scheduler/bin/catalyst-job-netauto-entrypoint list-templates --env production --request '{"catalyst_center": "inmum-catalyst-center"}')
+error: list-templates failed: no credential entry for 'inmum-catalyst-center' in the decrypted file
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ netauto catalyst_job list-catalyst-centers
+? Select environment: production
+$ (cd /opt/automation/catalyst_job_scheduler && /opt/automation/catalyst_job_scheduler/bin/catalyst-job-netauto-entrypoint list-catalyst-centers --env production --request '{}')
+{"catalyst_centers": [{"key": "inmum-catalyst-center", "base_url": "https://10.90.230.12/"}, {"key": "usvax-catalyst-center", "base_url": "https://10.61.252.108/"}]}
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ 
