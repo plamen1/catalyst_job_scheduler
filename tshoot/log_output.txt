@@ -984,3 +984,92 @@ toml declined parsing /opt/automation/catalyst_job_scheduler-workdir/inventories
 * (HEAD detached at v0.1.4)
   main
 [nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$
+
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ git branch
+* (HEAD detached at v0.1.4)
+  main
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ netauto catalyst_job list-templates --catalyst-center inmum-catalyst-centernetauto catalyst_job list-catalyst-centers
+Usage: netauto-real catalyst_job list-templates [OPTIONS]
+Try 'netauto-real catalyst_job list-templates --help' for help.
+╭─ Error ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Got unexpected extra argument(s) (catalyst_job list-catalyst-centers)                                                                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ netauto catalyst_job list-catalyst-centers
+? Select environment: production
+$ (cd /opt/automation/catalyst_job_scheduler && /opt/automation/catalyst_job_scheduler/bin/catalyst-job-netauto-entrypoint list-catalyst-centers --env production --request '{}')
+{"catalyst_centers": [{"key": "inmum-catalyst-center", "base_url": "https://10.90.230.12/"}, {"key": "usvax-catalyst-center", "base_url": "https://10.61.252.108/"}]}
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ netauto catalyst_job list-templates --catalyst-center inmum-catalyst-center
+? Select environment: production
+$ (cd /opt/automation/catalyst_job_scheduler && /opt/automation/catalyst_job_scheduler/bin/catalyst-job-netauto-entrypoint list-templates --env production --request '{"catalyst_center": "inmum-catalyst-center"}')
+error: list-templates failed: no credential entry for 'inmum-catalyst-center' in the decrypted file
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo less config/
+catalyst_center_credentials.example.yml  catalyst_centers.example.json            syslog.json                              tls_policy.json                          
+catalyst_center_credentials.yml          catalyst_centers.json                    tls_policy.example.json                  webex_notify.yml                         
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo less config/catalyst_center_credentials.yml 
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo less config/catalyst_centers.json 
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ 
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ 
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ pwd
+/opt/automation/catalyst_job_scheduler-workdir
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ git branch
+* (HEAD detached at v0.1.4)
+  main
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo cat config/catalyst_centers.json
+{}
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo ansible-vault  decrypt --vault-password-file bin/catalyst-job-vault-pass-script config/catalyst_center_credentials.yml
+Decryption successful
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo less config/catalyst_center_credentials.yml
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo ansible-vault  encryot --vault-password-file bin/catalyst-job-vault-pass-script config/catalyst_center_credentials.yml
+usage: ansible-vault [-h] [--version] [-v] {create,decrypt,edit,view,encrypt,encrypt_string,rekey} ...
+ansible-vault: error: argument action: invalid choice: 'encryot' (choose from 'create', 'decrypt', 'edit', 'view', 'encrypt', 'encrypt_string', 'rekey')
+ 
+usage: ansible-vault [-h] [--version] [-v] {create,decrypt,edit,view,encrypt,encrypt_string,rekey} ...
+
+encryption/decryption utility for Ansible data files
+
+positional arguments:
+  {create,decrypt,edit,view,encrypt,encrypt_string,rekey}
+    create              Create new vault encrypted file
+    decrypt             Decrypt vault encrypted file
+    edit                Edit vault encrypted file
+    view                View vault encrypted file
+    encrypt             Encrypt YAML file
+    encrypt_string      Encrypt a string
+    rekey               Re-key a vault encrypted file
+
+optional arguments:
+  --version             show program's version number, config file location, configured module search path, module location, executable location and exit
+  -h, --help            show this help message and exit
+  -v, --verbose         Causes Ansible to print more debug messages. Adding multiple -v will increase the verbosity, the builtin plugins currently evaluate up to -vvvvvv. A reasonable level to start is -vvv, connection debugging might
+                        require -vvvv.
+
+See 'ansible-vault <command> --help' for more information on a specific command.
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo ansible-vault  encrypt --vault-password-file bin/catalyst-job-vault-pass-script config/catalyst_center_credentials.yml
+Encryption successful
+
+# Template only, shown PLAINTEXT so the shape is visible - the real
+# config/catalyst_center_credentials.yml must never be committed
+# unencrypted. One entry per Catalyst Center instance, keyed by the
+# SAME instance key used in config/catalyst_centers.json (docs/adr/0008)
+# - helper/vault_credential.py looks this key up after
+# helper/cc_registry.py has already resolved it, so a key present in
+# one file but not the other means that instance can never actually
+# authenticate (cc_registry resolves fine, the credential lookup then
+# fails - a bug to catch at provisioning time, not at fire time).
+#
+# To create the real file:
+#   cp config/catalyst_center_credentials.example.yml config/catalyst_center_credentials.yml
+#   $EDITOR config/catalyst_center_credentials.yml   # fill in real values, delete this comment block
+#   ansible-vault encrypt --vault-password-file /etc/automation-vault/vault-pass \
+#       config/catalyst_center_credentials.yml
+#   git add config/catalyst_center_credentials.yml   # commit the ENCRYPTED file - same convention
+#                                                     # as every other tool's vault-encrypted group_vars
+#
+# To rotate one instance's password: `ansible-vault decrypt` the file,
+# edit that one entry, `ansible-vault encrypt` it again, commit. Whole-
+# file encryption (not `encrypt_string`/inline `!vault` values) is
+# deliberate - helper/vault_credential.py reads the file with a single
+# `ansible-vault view`, not a per-value decrypt.
+example-region:
+  username: netauto-svc
+  password: <omitted but confirmed>
