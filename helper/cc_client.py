@@ -309,7 +309,10 @@ class RequestsCatalystCenterClient:
         ]
 
     def _resolve_template_params(
-        self, session: requests.Session, instance: CatalystCenterInstance, template_id: str
+        self,
+        session: requests.Session,
+        instance: CatalystCenterInstance,
+        template_id: str,
     ) -> Dict[str, str]:
         """docs/adr/0013's 4 real Catalyst Center template variables
         (confirmed by the tool owner, not our own audit metadata) -

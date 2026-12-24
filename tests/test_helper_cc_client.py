@@ -219,7 +219,9 @@ def test_list_templates_filters_out_other_projects(client, monkeypatch):
     assert [t["id"] for t in result] == ["t1", "t3"]
 
 
-def test_preview_puts_template_id_and_the_real_confirmed_params_shape(client, monkeypatch):
+def test_preview_puts_template_id_and_the_real_confirmed_params_shape(
+    client, monkeypatch
+):
     # Real-usage-caught gap (tshoot/log_output.txt, 2026-12-23): preview's
     # own PUT never sent `params` at all, so Catalyst Center rendered the
     # template with automation_vm/template/username all empty and came
