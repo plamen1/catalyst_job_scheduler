@@ -325,10 +325,25 @@ def _handle_stop(
         requester=request.requester,
         stopped_by=sudo_user,
     )
-    # Known gap (docs/ROADMAP.md M3 entry): this does not yet call
-    # unit_install.disable_job_timer - the timer unit stays enabled.
-    # _handle_fire's own job_status check below is today's only backstop
-    # against that race, not a substitute for actually disabling it.
+    from helper import (
+        unit_install,
+    )  # local import - keeps dispatch importable with no systemctl on PATH
+
+    # Real-usage finding (2026-12-24, tool owner directly: "I see the
+    # job that i stoped remained as a unit... it should be
+    # automatically cleaned once we stop it"). The audit event above
+    # already makes this job logically "stopped" - _handle_fire's own
+    # job_status check refuses to run it regardless of what happens
+    # below - but a SystemctlError here still surfaces as an error
+    # (same treatment as arm's own enable_job_timer call), since the
+    # operator needs to know the unit cleanup itself didn't complete
+    # and may need a retry, even though the job itself is already safe.
+    try:
+        unit_install.disable_and_remove_job_timer(ctx.units_dir, job_id)
+    except unit_install.SystemctlError as exc:
+        raise HelperError(
+            f"job stopped but could not remove its timer unit: {exc}"
+        ) from exc
     return {"job_id": job_id, "status": "stopped"}
 
 

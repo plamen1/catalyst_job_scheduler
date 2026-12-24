@@ -47,10 +47,34 @@ every existing `arm` test is unaffected; a dedicated
 `test_arm_wraps_systemctl_failure_as_helper_error` covers the error
 path.
 
-**Related, still-open, NOT fixed in this same pass**: `stop` still
-never calls `unit_install.disable_job_timer` - a stopped job's timer
-unit stays enabled (now that `arm` actually enables it for real, this
-matters more than it did when the gap was purely theoretical).
-`_handle_fire`'s own `job_status` check is still the only backstop
-against that race - see docs/ROADMAP.md's own M3 entry for the
-original note.
+## `stop` left the unit files behind too (2026-12-24, same day)
+
+Fixed in the same session, after the tool owner tested `stop` on a
+real, now-correctly-enabled job and noticed the opposite side of this
+same gap: "I see the job that i stoped remained as a unit... I am
+assuming it should be automatically cleaned once we stop it from
+netauto but it's not." `_handle_stop` wrote the `stopped` audit event
+but never called `unit_install.disable_job_timer` at all - a stopped
+job's timer unit stayed `enabled` and could, per the existing
+ROADMAP-documented race, still fire once more (`_handle_fire`'s own
+`job_status` check being the only backstop).
+
+Fixed with a new `unit_install.disable_and_remove_job_timer` (disable
+--now, delete both unit files via a new `remove_job_units`, then
+daemon-reload so systemd fully forgets the job), wired into
+`_handle_stop` right after the audit write. Deliberately never
+touches a currently-running `.service` invocation - an in-flight fire
+still finishes, same guarantee the docstring already gave.
+
+**Scoped deliberately smaller than it could be**: a job that reaches
+its own natural end (`recurrence.end_date` passing, with no explicit
+`stop`) does NOT get the same cleanup here. That turned out to be a
+much bigger, separate gap on investigation: `ACTION_EXPIRED` and
+`job_status() == "expired"` exist in the schema/audit vocabulary, and
+`scheduling/calendar.next_occurrence` could detect it, but nothing in
+the running code ever calls it or writes that event - a job past its
+own `end_date` just keeps its timer sitting there, undetected, today.
+Building expiry detection (deciding where it lives - most likely the
+periodic `sweep` tick, since that already reads every job's audit
+history on a schedule) plus cleanup for it is intentionally deferred
+as its own piece of work, not bundled into this fix.
