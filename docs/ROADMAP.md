@@ -1375,10 +1375,28 @@ test. Not reachable yet.
       list through their own picker, so there's no need to run it
       first before either - kept only for scripted/non-interactive
       callers that want the raw JSON with no picker UI.
-- [ ] `list`/`stop` commands for recurring jobs — agreed as in-scope for
-      v1 (see [ADR-0003](adr/0003-initial-job-account-and-ha-scoping.md)),
-      renamed from `cancel` to `stop` per ADR-0004. Not built. `stop`
-      cancels future occurrences and lets an in-flight run finish.
+- [x] `stop` command for recurring jobs — agreed as in-scope for v1
+      (see [ADR-0003](adr/0003-initial-job-account-and-ha-scoping.md)),
+      renamed from `cancel` to `stop` per ADR-0004. Cancels future
+      occurrences and lets an in-flight run finish. Built in `netauto`'s
+      own `src/netauto/cli.py` (confirm prompt unless `--yes`, same
+      pattern as `fw`/`netbox`'s mutating verbs). **Confirmed end-to-end
+      on the real host 2026-12-24**, same session as `arm`'s own first
+      real test below: `netauto catalyst_job arm --justification
+      "testing with the testing template"` through the full interactive
+      picker (catalyst center -> template, with the summary line -> 
+      `daily` frequency -> `14:30` -> `India` timezone, correctly
+      resolved to `Asia/Kolkata`, shown back in the confirmation prompt)
+      returned `{"job_id": "cj-db9ab0d72fb0", "on_calendar": "*-*-*
+      14:30:00 Asia/Kolkata"}`; `netauto catalyst_job stop --job-id
+      cj-db9ab0d72fb0` then returned `{"job_id": "cj-db9ab0d72fb0",
+      "status": "stopped"}`. A deliberate stop against a nonexistent job
+      id (`cj-db9ab0d72fb1`) failed clean with `error: no such job:
+      'cj-db9ab0d72fb1'`, not a crash. First real confirmation of the
+      full recurring-job create/stop cycle on a real instance.
+      **`list` (enumerate every armed job) is still genuinely missing** -
+      not split out of this bullet until now; `status` only polls one
+      already-known job/deployment id, it doesn't enumerate.
 - [ ] No override/approval flow to rehearse — deliberately absent, see
       ADR-0001. **Revisited, not reopened, 2026-12-03**: tool owner asked
       whether a `--request-approval`/`--override`/`--request-id` gate
