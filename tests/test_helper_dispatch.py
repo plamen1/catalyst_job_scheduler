@@ -14,7 +14,7 @@ from helper.dispatch import (
     HelperError,
     dispatch,
 )
-from jobstore import audit_log, watermark
+from jobstore import audit_log, store, watermark
 from schema.models import JobRequest
 from scheduling.calendar import occurrence_key
 
@@ -262,6 +262,32 @@ def test_stop_writes_event_with_original_requester_and_stopped_by(ctx):
     stopped = [e for e in events if e["action"] == "stopped"][0]
     assert stopped["requester"] == "alice"
     assert stopped["stopped_by"] == "bob"
+
+
+def test_stop_removes_the_job_timer(ctx, _fake_disable_and_remove_job_timer):
+    # Real-usage finding (2026-12-24, tool owner directly: "I see the
+    # job that i stoped remained as a unit... it should be
+    # automatically cleaned once we stop it"). stop/disable alone left
+    # the unit files on disk forever - this is the fix.
+    armed = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    job_id = armed["job_id"]
+    dispatch("stop", {"job_id": job_id}, sudo_user="alice", ctx=ctx)
+    assert _fake_disable_and_remove_job_timer == [job_id]
+
+
+def test_stop_wraps_systemctl_failure_as_helper_error(ctx, monkeypatch):
+    armed = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    job_id = armed["job_id"]
+
+    def fail(units_dir, job_id):
+        raise unit_install.SystemctlError("'systemctl' not found on PATH")
+
+    monkeypatch.setattr(unit_install, "disable_and_remove_job_timer", fail)
+    with pytest.raises(HelperError, match="could not remove its timer unit"):
+        dispatch("stop", {"job_id": job_id}, sudo_user="alice", ctx=ctx)
+    # The audit event itself must already be durable - the job is
+    # logically stopped even though cleanup failed.
+    assert store.job_status(ctx.audit_log_path, job_id) == "stopped"
 
 
 # --- fire ------------------------------------------------------------------
@@ -873,6 +899,22 @@ def _fake_enable_job_timer(monkeypatch):
     calls = []
     monkeypatch.setattr(
         unit_install, "enable_job_timer", lambda job_id: calls.append(job_id)
+    )
+    return calls
+
+
+@pytest.fixture(autouse=True)
+def _fake_disable_and_remove_job_timer(monkeypatch):
+    """`_handle_stop`'s own counterpart to `_fake_enable_job_timer`
+    above (2026-12-24 fix - see test_stop_removes_the_job_timer
+    below): `unit_install.disable_and_remove_job_timer` is also real
+    systemctl process I/O, faked out globally the same way.
+    """
+    calls = []
+    monkeypatch.setattr(
+        unit_install,
+        "disable_and_remove_job_timer",
+        lambda units_dir, job_id: calls.append(job_id),
     )
     return calls
 
