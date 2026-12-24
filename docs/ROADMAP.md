@@ -1272,6 +1272,14 @@ The guardrails below substitute for it; none are built yet.
       (`[NETAUTO:asbcolnai01 VLAN_CHANGE TMPL:TEST_VLAN_CHANGE
       BY:netauto-svc AT:Dec 24 2026 03:11 EST]`) and
       `validationErrors` is empty.
+      **Same-day follow-up**: that confirming output was itself hard to
+      see - urllib3's own `InsecureRequestWarning` repeats once per
+      underlying HTTP call (2-3 per `preview`/`arm`), burying the one
+      deliberate TLS-disabled warning and netauto's own template-summary
+      line under up to 7 lines of duplicate noise. Fixed by silencing
+      urllib3's copy (our own print already satisfies the loud-flagging
+      requirement every call) - see
+      [docs/findings/catalyst-center-tls-warning-noise.md](findings/catalyst-center-tls-warning-noise.md).
 - [ ] Authentication architecture — **decided 2026-12-02, decrypt
       plumbing built 2026-12-03 (M3)**: one CC-local master credential
       per Catalyst Center instance, `systemd-creds`-encrypted, decrypted
