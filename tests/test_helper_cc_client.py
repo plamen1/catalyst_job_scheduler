@@ -98,6 +98,41 @@ def test_authenticated_session_warns_and_uses_false_when_verify_off(
     assert "WARNING" in capsys.readouterr().err
 
 
+def test_verify_off_disables_urllib3s_own_insecure_request_warning(
+    client, monkeypatch, capsys
+):
+    """Real-usage finding 2026-12-24: urllib3's own InsecureRequestWarning
+    repeats once per HTTP call (2-3 per preview/arm) and buried the one
+    deliberate warning above (plus netauto's own template-summary line
+    printed around it) under a wall of identical noise - our own print
+    already satisfies the "loudly flagged" requirement every call, so
+    urllib3's copy is silenced process-wide instead."""
+    monkeypatch.setattr(tls_policy, "load_tls_policy", lambda path: _POLICY_VERIFY_OFF)
+    _patch_auth_ok(monkeypatch)
+    calls = []
+    monkeypatch.setattr(
+        cc_client.urllib3,
+        "disable_warnings",
+        lambda category: calls.append(category),
+    )
+
+    client._authenticated_session(INSTANCE)
+
+    assert calls == [cc_client.urllib3.exceptions.InsecureRequestWarning]
+
+
+def test_verify_on_never_touches_urllib3s_warning_filter(client, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        cc_client.urllib3, "disable_warnings", lambda category: calls.append(category)
+    )
+    _patch_auth_ok(monkeypatch)
+
+    client._authenticated_session(INSTANCE)
+
+    assert calls == []
+
+
 def test_auth_rejected_on_401(client, monkeypatch):
     monkeypatch.setattr(cc_client.requests, "post", lambda *a, **k: _FakeResponse(401))
     with pytest.raises(CatalystCenterAuthRejected):

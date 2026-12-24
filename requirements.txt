@@ -45,3 +45,10 @@ pytz>=2021.1
 # discussion). Already an indirect dependency via pynetbox; listed here
 # explicitly since this tool's own code imports it directly too.
 requests>=2.31,<3
+# `requests`' own transitive dependency - already present either way,
+# listed explicitly since helper/cc_client.py now imports it directly
+# too (urllib3.disable_warnings, see that module's own comment - real-
+# usage finding 2026-12-24: its InsecureRequestWarning repeats once per
+# HTTP call and was burying the one deliberate warning this tool
+# already prints for the same condition).
+urllib3>=1.26,<3
