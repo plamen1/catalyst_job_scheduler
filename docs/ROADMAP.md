@@ -242,6 +242,47 @@ merged with tests and this file updated:
       context before (only from `netauto-svc`'s own non-root calls) -
       flagged in the ADR, not resolved.
 
+      **Same day, fourth follow-up: active-only `list-jobs`, resolved
+      device + template name, human-readable schedule, standardized
+      message format** - tool owner directly, after reviewing real
+      `list-jobs`/Webex output: "The list-jobs shows active AND stopped
+      jobs... we should list only the active jobs... revise the syslog
+      and webex format... similarly to what AWS_prefix and Netbox
+      have... attach also the template name... pull the actual devices
+      based off the tag... convert the schedule from `*-*-*` into the
+      equivalent daily/weekly/monthly keywords" - see
+      [ADR-0019](adr/0019-resolved-device-template-name-human-schedule-and-active-only-list.md)
+      for the full decision, building on automation-design's new
+      [doc 17](https://github.com/plamen1/automation-design/blob/main/docs/17-notification-message-standards.md)/
+      [ADR-0007](https://github.com/plamen1/automation-design/blob/main/docs/adr/0007-notification-message-content-and-format-standard.md).
+      `list-jobs` now hides stopped/expired jobs unless `--all` is
+      passed (full history stays in `audit_log.jsonl` regardless).
+      `cc_client.py`'s `resolve_target_device()` now returns a
+      `ResolvedTarget` (device + template name) instead of discarding
+      the template name it already fetched; both are captured onto the
+      job at `arm` time (`resolved_device`/`template_name`, new optional
+      `JobRequest` fields) and shown in `list-jobs`/Webex/syslog -
+      **display-only, never read back to decide which device to act
+      against** (`fire` still always re-resolves live, ADR-0011
+      unchanged). New `scheduling/calendar.py::describe_recurrence()`
+      renders `daily`/`weekly on Mon, Wed/monthly on day N` directly
+      from `Recurrence`'s own structured fields. Every
+      `helper/webex_notify.py` message rewritten to doc 17's
+      `**headline** / - Field: value` shape. **ADR-0011's one-device-
+      per-template rule is unchanged** - the tool owner's own explicit
+      scoping call: "Keep one device per template for now but we have
+      to verify if there are special cases that have more than one and
+      we might need to add it as a next tagged release." **Open
+      verification item, not yet done**: audit the real Catalyst Center
+      tags this tool's templates actually use and confirm none resolve
+      to more than one `Reachable` device today - a candidate for a
+      future tagged release if one ever does (see ADR-0011's own "Still
+      open" section); not checked this session, no real-host access
+      used. 18 new/changed tests (394 total). `black`/`mypy`/`bandit`
+      clean. **Unverified against the real host**: every rendered
+      Webex message was eyeballed against doc 17's worked examples in
+      a local run only, never posted to the real room.
+
       **Correction to ADR-0006 while building this**: Decision item 5's
       verb list said "exactly" five verbs but omitted `fire`/`status`,
       which item 2 already said the same helper mediates - added a
@@ -1655,6 +1696,15 @@ of 2026-12-02:
   that tag must resolve to exactly one device with
   `reachabilityStatus == "Reachable"` (offline devices never eligible;
   multiple online devices rejected, not allowed - hardcoded for v1).
+  **Re-raised 2026-12-24** (ADR-0019, tool owner's own scoping call
+  while reviewing the resolved-device/template-name feature): "Keep one
+  device per template for now but we have to verify if there are
+  special cases that have more than one and we might need to add it as
+  a next tagged release." **Not yet checked** - needs a real-host audit
+  of every template's own tag membership in production (how many
+  `Reachable` devices each actually resolves to today) before any future
+  release considers relaxing this rule; no real-host access was used
+  this session.
 - Whether Catalyst Center's template deploy v2 is genuinely
   asynchronous the way forum reports (not Cisco's official docs)
   describe it - `POST` returning a `taskId`, the real `deploymentId`

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
-from typing import Any, FrozenSet, Optional
+from typing import Any, FrozenSet, List, Optional
 
 import requests
 import yaml
@@ -151,6 +151,19 @@ def _attribute(who: Optional[str], requester: str) -> str:
     return who or requester
 
 
+def _template_label(template_id: str, template_name: Optional[str]) -> str:
+    """automation-design doc 17/ADR-0007 - name alongside id, never the
+    id alone, whenever a name is available (it's `None` only for a job
+    armed before this field existed)."""
+    if template_name:
+        return f"`{template_name}` (`{template_id}`)"
+    return f"`{template_id}`"
+
+
+def _bullets(lines: List[str]) -> str:
+    return "\n".join(f"- {line}" for line in lines if line)
+
+
 def send_missed_job_alert(
     bot_token: str,
     room_id: str,
@@ -159,6 +172,8 @@ def send_missed_job_alert(
     occurrence_time: str,
     requester: str,
     who: Optional[str] = None,
+    template_id: Optional[str] = None,
+    template_name: Optional[str] = None,
 ) -> None:
     """A job missed its scheduled occurrence (docs/adr/0015 Decision
     item 7 - still the only Webex message the missed-job sweep itself
@@ -168,14 +183,21 @@ def send_missed_job_alert(
     recurring; its next occurrence fires on its own regardless of this
     one being missed, so the message says so instead of implying an
     action that isn't actually needed.
+
+    Format: automation-design doc 17 SS17.3.1's own worked example.
     """
     attributed_to = _attribute(who, requester)
+    lines = [f"Armed by: `{attributed_to}`"]
+    if template_id:
+        lines.append(f"Template: {_template_label(template_id, template_name)}")
+    lines.append(f"Occurrence: `{occurrence_time}`")
+    lines.append(
+        "No late/catch-up run was fired (docs/adr/0002). Next occurrence, "
+        "if any, is unaffected."
+    )
     message = (
-        f"catalyst_job_scheduler: job `{job_id}` (armed by `{attributed_to}`) "
-        f"missed its scheduled occurrence at `{occurrence_time}` - no "
-        "late/catch-up run was fired (docs/adr/0002). Its next "
-        "occurrence, if any, is unaffected and will fire normally; "
-        "investigate only if this miss itself is unexpected."
+        f"**catalyst_job_scheduler job missed its occurrence `[{job_id}]`**\n"
+        f"{_bullets(lines)}"
     )
     _post_message(bot_token, room_id, message, what=f"missed-job alert for {job_id!r}")
 
@@ -189,16 +211,24 @@ def send_armed_alert(
     who: Optional[str],
     catalyst_center: str,
     template_id: str,
-    on_calendar: str,
+    template_name: Optional[str],
+    resolved_device: Optional[str],
+    schedule: str,
     justification: str,
 ) -> None:
-    """docs/adr/0018 - a new recurring job was armed."""
+    """docs/adr/0018 - a new recurring job was armed. Format:
+    automation-design doc 17 SS17.3.1's own worked example."""
     attributed_to = _attribute(who, requester)
-    message = (
-        f"catalyst_job_scheduler: job `{job_id}` armed by `{attributed_to}` - "
-        f"template `{template_id}` on `{catalyst_center}`, schedule "
-        f"`{on_calendar}`. Justification: {justification}"
-    )
+    lines = [
+        f"Armed by: `{attributed_to}`",
+        f"Template: {_template_label(template_id, template_name)}",
+        f"Catalyst Center: `{catalyst_center}`",
+    ]
+    if resolved_device:
+        lines.append(f"Target device: `{resolved_device}`")
+    lines.append(f"Schedule: {schedule}")
+    lines.append(f"Justification: {justification}")
+    message = f"**catalyst_job_scheduler job armed `[{job_id}]`**\n{_bullets(lines)}"
     _post_message(bot_token, room_id, message, what=f"armed alert for {job_id!r}")
 
 
@@ -209,14 +239,24 @@ def send_stopped_alert(
     job_id: str,
     requester: str,
     who: Optional[str],
+    template_id: Optional[str] = None,
+    template_name: Optional[str] = None,
+    resolved_device: Optional[str] = None,
 ) -> None:
     """docs/adr/0018 - a job was stopped; `who` here is who issued THIS
     stop, never the job's own arm-time attribution (a different human
     may stop a job than armed it) - `_attribute`'s own `requester`
     fallback still applies when stop's own `who` wasn't supplied.
+    Format: automation-design doc 17 SS17.3.1's own worked example.
     """
     attributed_to = _attribute(who, requester)
-    message = f"catalyst_job_scheduler: job `{job_id}` stopped by `{attributed_to}` - no future occurrences will fire."
+    lines = [f"Stopped by: `{attributed_to}`"]
+    if template_id:
+        lines.append(f"Template: {_template_label(template_id, template_name)}")
+    if resolved_device:
+        lines.append(f"Target device: `{resolved_device}`")
+    lines.append("No future occurrences will fire.")
+    message = f"**catalyst_job_scheduler job stopped `[{job_id}]`**\n{_bullets(lines)}"
     _post_message(bot_token, room_id, message, what=f"stopped alert for {job_id!r}")
 
 
@@ -231,6 +271,9 @@ def send_fire_outcome_alert(
     occurrence_time: str,
     deployment_id: Optional[str] = None,
     detail: Optional[str] = None,
+    template_id: Optional[str] = None,
+    template_name: Optional[str] = None,
+    resolved_device: Optional[str] = None,
 ) -> None:
     """docs/adr/0018 - one message per occurrence's own terminal outcome
     (`completed`, or one of the four failure actions) - never for
@@ -238,15 +281,28 @@ def send_fire_outcome_alert(
     the `skipped`/`already_claimed` non-events. `who` is always the
     job's own arm-time attribution here (`request.who`) - fire has no
     human in the loop of its own to attribute to.
+
+    Format: automation-design doc 17 SS17.3.1's own worked example - a
+    trailing `STATUS` word in the headline, since this verb's own
+    headline names the subject ("job fired"), not the outcome.
     """
     attributed_to = _attribute(who, requester)
+    lines = [f"Armed by: `{attributed_to}`"]
+    if template_id:
+        lines.append(f"Template: {_template_label(template_id, template_name)}")
+    if resolved_device:
+        lines.append(f"Target device: `{resolved_device}`")
+    lines.append(f"Occurrence: `{occurrence_time}`")
     if status == "completed":
-        outcome = f"completed (deployment `{deployment_id}`)"
+        lines.append(f"Deployment: `{deployment_id}`")
     else:
-        outcome = f"**{status}**" + (f" - {detail}" if detail else "")
+        if deployment_id:
+            lines.append(f"Deployment: `{deployment_id}`")
+        if detail:
+            lines.append(f"Detail: {detail}")
     message = (
-        f"catalyst_job_scheduler: job `{job_id}` (armed by `{attributed_to}`) "
-        f"occurrence `{occurrence_time}` {outcome}."
+        f"**catalyst_job_scheduler job fired `[{job_id}]`** — {status.upper()}\n"
+        f"{_bullets(lines)}"
     )
     _post_message(
         bot_token,

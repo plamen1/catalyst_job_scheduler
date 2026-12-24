@@ -184,7 +184,16 @@ netauto catalyst_job preview          --request '{"catalyst_center": "<name>", "
 netauto catalyst_job arm              --request '{"catalyst_center": "<name>", "template_id": "<id>", "recurrence": {...}, "justification": "..."}'
 netauto catalyst_job stop             --request '{"job_id": "<id>"}'
 netauto catalyst_job status           --request '{"job_id": "<id>", "deployment_id": "<id>"}'
+netauto catalyst_job list-jobs         [--all]
 ```
+
+**`list-jobs` is active-only by default, as of `docs/adr/0019`** — a
+job that's been `stop`ped or has expired is hidden unless `--all` is
+passed; its full history always stays in `audit_log.jsonl` regardless
+of this flag. Each entry's own `template_name`/`resolved_device`
+(docs/adr/0019) and human-readable `schedule` are shown alongside the
+existing `template_id`/`on_calendar`, falling back gracefully for a
+job armed before those fields existed.
 
 There is no `netauto catalyst_job fire` — `fire` is reachable only
 through the fire-time systemd service unit's own direct invocation
@@ -805,6 +814,8 @@ rejected loudly, not silently ignored.
 | `justification` | string | yes | Free text, rejected if it contains Jinja template delimiters |
 | `requester` | string | yes | The GNOC engineer's identity |
 | `who` | string | no | The real human who ran `arm` (docs/adr/0018) - captured from `$SUDO_USER` at `netauto_bridge`'s own sudo hop, payload-asserted (NOT sudo-verified like `requester` - see ADR-0006 item 7), same bare-username allowlist as `requester`. Optional so a job armed before this field existed still loads |
+| `resolved_device` | string | no | System-populated (docs/adr/0019, never caller-supplied) - the single device `arm` resolved via the template's own tag (ADR-0011), captured at arm time for display in `list-jobs`/Webex/syslog. Never read back to decide which device to act against - `fire` always re-resolves live. Optional so a job armed before this field existed still loads |
+| `template_name` | string | no | System-populated (docs/adr/0019, never caller-supplied) - the template's own human-readable name, read off the same template-detail lookup `arm` already makes (ADR-0011). Optional so a job armed before this field existed still loads |
 
 ### `Recurrence`
 
@@ -909,6 +920,16 @@ occurrence, never a second one for the intermediate `fired` claim
 event, and never for `missed`/`skipped`/`already_claimed`. `expired`
 is not in this list — there is no expiry-detection mechanism built
 yet (deferred, its own task).
+
+**Message content/format follows automation-design doc 17/ADR-0007
+as of docs/adr/0019** — a `**headline** / - Field: value` bullet
+shape (the same convention `aws_prefix_update`/`netbox` already use),
+replacing the original one-line prose. Every message names the
+template by name alongside its id (falling back to the bare id for a
+pre-ADR-0019 job with no name captured), the resolved target device
+where known, and (for `armed`) a human-readable `daily`/`weekly`/
+`monthly` schedule instead of the raw systemd `OnCalendar=` string —
+see `helper/webex_notify.py`'s `send_*_alert` functions.
 
 **Which actions actually send is config-driven**, not fixed in code:
 `config/webex_notify.yml`'s own `notify_actions` list (plain,
@@ -1064,6 +1085,9 @@ docs/
 - [docs/adr/0014-sealed-vault-pass-systemd-creds-vault-openbao-fork-point.md](docs/adr/0014-sealed-vault-pass-systemd-creds-vault-openbao-fork-point.md)
 - [docs/adr/0015-missed-job-sweep-and-webex-only-notifier.md](docs/adr/0015-missed-job-sweep-and-webex-only-notifier.md)
 - [docs/adr/0016-webex-room-id-and-syslog-destination-split-to-plain-config.md](docs/adr/0016-webex-room-id-and-syslog-destination-split-to-plain-config.md)
+- [docs/adr/0017-testing-against-workdir-without-touching-production.md](docs/adr/0017-testing-against-workdir-without-touching-production.md)
+- [docs/adr/0018-who-attribution-and-widened-webex-scope.md](docs/adr/0018-who-attribution-and-widened-webex-scope.md)
+- [docs/adr/0019-resolved-device-template-name-human-schedule-and-active-only-list.md](docs/adr/0019-resolved-device-template-name-human-schedule-and-active-only-list.md)
 - [docs/ROADMAP.md](docs/ROADMAP.md) — maturity tracked against
   [doc 10](https://github.com/plamen1/automation-design/blob/main/docs/10-implementation-roadmap.md)'s
   T1–T5 checkboxes.

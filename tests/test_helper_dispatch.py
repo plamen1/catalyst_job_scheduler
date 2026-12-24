@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from helper import netbox_registry, unit_install, vault_credential, webex_notify
-from helper.cc_client import CatalystCenterAuthRejected
+from helper.cc_client import CatalystCenterAuthRejected, ResolvedTarget
 from helper.cc_registry import CatalystCenterInstance
 from helper.dispatch import (
     ALLOWED_VERBS,
@@ -53,11 +53,16 @@ class FakeCCClient:
         self.status_results_queue: list = []
         # docs/adr/0011 - defaults to "resolves fine", so every existing
         # arm/fire test that doesn't care about this keeps passing.
-        self.resolve_target_device_result = {
-            "hostname": "sw1",
-            "managementIpAddress": "10.0.0.1",
-            "reachabilityStatus": "Reachable",
-        }
+        # automation-design doc 17/ADR-0007 - a ResolvedTarget now, not
+        # a bare device dict, carrying the template's own human name too.
+        self.resolve_target_device_result = ResolvedTarget(
+            device={
+                "hostname": "sw1",
+                "managementIpAddress": "10.0.0.1",
+                "reachabilityStatus": "Reachable",
+            },
+            template_name="Test VLAN Template",
+        )
         self.resolve_target_device_raises = None
 
     def list_templates(self, instance):
@@ -266,6 +271,21 @@ def test_arm_surfaces_notify_error_without_failing(ctx, monkeypatch):
     result = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
     assert result["job_id"]
     assert "boom" in result["notify_error"]
+
+
+def test_arm_persists_resolved_device_and_template_name(ctx):
+    # automation-design doc 17/ADR-0007 - previously resolve_target_device's
+    # own return value was discarded entirely; now it's captured onto
+    # the stored job, not just echoed in the arm result.
+    result = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    assert result["resolved_device"] == "sw1"
+    assert result["template_name"] == "Test VLAN Template"
+    stored = store.load_job(ctx.jobs_dir, result["job_id"])
+    assert stored.resolved_device == "sw1"
+    assert stored.template_name == "Test VLAN Template"
+    [event] = audit_log.events_for_job(ctx.audit_log_path, result["job_id"])
+    assert event["resolved_device"] == "sw1"
+    assert event["template_name"] == "Test VLAN Template"
 
 
 def test_arm_rejects_template_resolving_to_multiple_devices(ctx):
@@ -735,7 +755,10 @@ def test_list_jobs_includes_armed_job_with_no_deployment_yet(ctx):
             "status": "active",
             "catalyst_center": "dc-east",
             "template_id": "vlan-prune-v3",
+            "template_name": "Test VLAN Template",
+            "resolved_device": "sw1",
             "on_calendar": armed["on_calendar"],
+            "schedule": "daily at 02:00 UTC",
             "justification": "nightly prune",
             "requester": "alice",
             "who": None,
@@ -764,13 +787,35 @@ def test_list_jobs_surfaces_last_deployment_id_after_a_real_fire(ctx):
     assert job["last_fired_at"] is not None
 
 
-def test_list_jobs_reflects_stopped_status(ctx):
+def test_list_jobs_hides_stopped_jobs_by_default(ctx):
+    # automation-design doc 17/ADR-0007, tool-owner finding 2026-12-24:
+    # this list only grows noisier as stopped/expired jobs accumulate -
+    # full history still lives in audit_log.jsonl regardless.
     armed = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
     dispatch("stop", {"job_id": armed["job_id"]}, sudo_user="alice", ctx=ctx)
 
     result = dispatch("list-jobs", {}, sudo_user="alice", ctx=ctx)
 
+    assert result["jobs"] == []
+
+
+def test_list_jobs_all_flag_still_shows_stopped_jobs(ctx):
+    armed = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    dispatch("stop", {"job_id": armed["job_id"]}, sudo_user="alice", ctx=ctx)
+
+    result = dispatch("list-jobs", {"all": True}, sudo_user="alice", ctx=ctx)
+
     assert result["jobs"][0]["status"] == "stopped"
+
+
+def test_list_jobs_default_still_shows_active_jobs_alongside_hidden_stopped_ones(ctx):
+    stopped = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    dispatch("stop", {"job_id": stopped["job_id"]}, sudo_user="alice", ctx=ctx)
+    active = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+
+    result = dispatch("list-jobs", {}, sudo_user="alice", ctx=ctx)
+
+    assert [job["job_id"] for job in result["jobs"]] == [active["job_id"]]
 
 
 def test_list_templates_requires_catalyst_center(ctx):
@@ -1071,7 +1116,7 @@ def _fake_webex(monkeypatch):
     monkeypatch.setattr(
         webex_notify,
         "send_missed_job_alert",
-        lambda *a, job_id, occurrence_time, requester, who=None: sent.append(
+        lambda *a, job_id, occurrence_time, requester, who=None, **k: sent.append(
             ("missed", job_id, occurrence_time, requester, who)
         ),
     )
@@ -1085,7 +1130,7 @@ def _fake_webex(monkeypatch):
     monkeypatch.setattr(
         webex_notify,
         "send_stopped_alert",
-        lambda *a, job_id, requester, who: sent.append(
+        lambda *a, job_id, requester, who, **k: sent.append(
             ("stopped", job_id, requester, who)
         ),
     )

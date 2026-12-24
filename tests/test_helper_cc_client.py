@@ -345,7 +345,7 @@ def _device(hostname="sw1", reachable=True, instance_uuid="dev-uuid-1"):
     }
 
 
-def _fake_cc_requests(monkeypatch, *, tags, members):
+def _fake_cc_requests(monkeypatch, *, tags, members, template_name="test-template"):
     """Mocks the auth call plus the two GETs resolve_target_device makes -
     template detail (flat body, tags at top level) then tag/{id}/member
     (wrapped in {"response": [...]})."""
@@ -354,14 +354,18 @@ def _fake_cc_requests(monkeypatch, *, tags, members):
     def fake_request(self, method, url, **kwargs):
         if url.endswith("/member"):
             return _FakeResponse(200, {"response": members})
-        return _FakeResponse(200, {"tags": tags})
+        return _FakeResponse(200, {"tags": tags, "name": template_name})
 
     monkeypatch.setattr(requests.Session, "request", fake_request)
 
 
 def test_resolve_target_device_returns_the_one_online_device(client, monkeypatch):
-    _fake_cc_requests(monkeypatch, tags=_ONE_TAG, members=[_device()])
-    assert client.resolve_target_device(INSTANCE, "tmpl-1") == _device()
+    _fake_cc_requests(
+        monkeypatch, tags=_ONE_TAG, members=[_device()], template_name="VLAN Prune v3"
+    )
+    result = client.resolve_target_device(INSTANCE, "tmpl-1")
+    assert result.device == _device()
+    assert result.template_name == "VLAN Prune v3"
 
 
 def test_resolve_target_device_filters_out_offline_devices(client, monkeypatch):
@@ -373,7 +377,7 @@ def test_resolve_target_device_filters_out_offline_devices(client, monkeypatch):
         members=[_device("sw1", reachable=True), _device("sw2", reachable=False)],
     )
     result = client.resolve_target_device(INSTANCE, "tmpl-1")
-    assert result["hostname"] == "sw1"
+    assert result.device["hostname"] == "sw1"
 
 
 def test_resolve_target_device_rejects_no_tag(client, monkeypatch):

@@ -88,6 +88,27 @@ def render_on_calendar(recurrence: Recurrence) -> str:
     return f"{weekday_prefix}{date_field} {time_part} {recurrence.timezone}"
 
 
+def describe_recurrence(recurrence: Recurrence) -> str:
+    """Human-readable schedule for Webex/audit messages and `list-jobs`
+    (automation-design doc 17/ADR-0007) - built directly from
+    `Recurrence`'s own structured fields, the same way `render_on_calendar`
+    above does, never by re-parsing the rendered `OnCalendar=` string
+    back into words (that string's `*-*-*`/weekday-name shape is for
+    systemd, not a human).
+    """
+    if recurrence.frequency == RecurrenceFrequency.WEEKLY:
+        _require_set(recurrence.weekdays, "weekly recurrence missing weekdays")
+        ordered = sorted(cast(List[str], recurrence.weekdays), key=_WEEKDAY_ORDER.index)
+        days = ", ".join(_SYSTEMD_WEEKDAY_NAME[d] for d in ordered)
+        when = f"weekly on {days}"
+    elif recurrence.frequency == RecurrenceFrequency.MONTHLY:
+        _require_set(recurrence.day_of_month, "monthly recurrence missing day_of_month")
+        when = f"monthly on day {recurrence.day_of_month}"
+    else:  # DAILY
+        when = "daily"
+    return f"{when} at {recurrence.time} {recurrence.timezone}"
+
+
 def _matches_day(day: date, recurrence: Recurrence) -> bool:
     if recurrence.frequency == RecurrenceFrequency.DAILY:
         return True

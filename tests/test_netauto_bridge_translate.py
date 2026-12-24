@@ -104,6 +104,19 @@ def test_translate_list_jobs_takes_no_args():
     assert translate_to_helper_args("list-jobs", {}) == ["list-jobs"]
 
 
+def test_translate_list_jobs_appends_all_flag_when_requested():
+    # automation-design doc 17/ADR-0007 - `all` is OPTIONAL, matching
+    # helper/cli.py's own `list-jobs [--all]` shape.
+    assert translate_to_helper_args("list-jobs", {"all": True}) == [
+        "list-jobs",
+        "--all",
+    ]
+
+
+def test_translate_list_jobs_ignores_falsy_all():
+    assert translate_to_helper_args("list-jobs", {"all": False}) == ["list-jobs"]
+
+
 def test_translate_arm_passes_request_through_as_json():
     request = {"catalyst_center": "dc-east", "template_id": "vlan-prune-v3"}
     assert translate_to_helper_args("arm", request) == [

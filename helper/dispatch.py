@@ -316,8 +316,20 @@ def _handle_arm(
     # first scheduled occurrence. This is a NEW dependency: arm now
     # needs Catalyst Center reachable to create a job at all, which it
     # never did before - deliberate, not an accident.
-    _call_cc_client(
+    target = _call_cc_client(
         "arm", ctx.cc_client.resolve_target_device, instance, request.template_id
+    )
+    # automation-design doc 17/ADR-0007 - capture what was just
+    # resolved instead of discarding it (previously this call's return
+    # value was thrown away entirely). `hostname` is the human-facing
+    # device identity; `instanceUuid` is the fallback for the rare case
+    # a real device entry somehow has no hostname.
+    resolved_device = target.device.get("hostname") or target.device.get("instanceUuid")
+    request = request.model_copy(
+        update={
+            "resolved_device": resolved_device,
+            "template_name": target.template_name,
+        }
     )
 
     job_id = sched_units.generate_job_id()
@@ -327,6 +339,7 @@ def _handle_arm(
         raise HelperError(f"invalid job request: {exc}") from exc
 
     on_calendar = sched_calendar.render_on_calendar(request.recurrence)
+    human_schedule = sched_calendar.describe_recurrence(request.recurrence)
     from helper import (
         unit_install,
     )  # local import - keeps dispatch importable with no systemctl on PATH
@@ -361,7 +374,9 @@ def _handle_arm(
             who=request.who,
             catalyst_center=request.catalyst_center,
             template_id=request.template_id,
-            on_calendar=on_calendar,
+            template_name=request.template_name,
+            resolved_device=request.resolved_device,
+            schedule=human_schedule,
             justification=request.justification,
         ),
     )
@@ -369,6 +384,8 @@ def _handle_arm(
         "job_id": job_id,
         "on_calendar": on_calendar,
         "who": request.who,
+        "resolved_device": request.resolved_device,
+        "template_name": request.template_name,
     }
     if notify_error:
         result["notify_error"] = notify_error
@@ -404,6 +421,12 @@ def _handle_stop(
         requester=request.requester,
         stopped_by=sudo_user,
         who=stop_who,
+        # automation-design doc 17/ADR-0007 - the job's own arm-time
+        # snapshot, not a fresh Catalyst Center call (stop never needs
+        # one); consistent with how `who`/`catalyst_center`/`template_id`
+        # already describe this job as of when it was armed.
+        resolved_device=request.resolved_device,
+        template_name=request.template_name,
     )
     from helper import (
         unit_install,
@@ -434,6 +457,9 @@ def _handle_stop(
             job_id=job_id,
             requester=request.requester,
             who=stop_who,
+            template_id=request.template_id,
+            template_name=request.template_name,
+            resolved_device=request.resolved_device,
         ),
     )
     result: Dict[str, Any] = {"job_id": job_id, "status": "stopped", "who": stop_who}
@@ -471,6 +497,8 @@ def _handle_fire(
             job_id=job_id,
             requester=request.requester,
             who=request.who,
+            resolved_device=request.resolved_device,
+            template_name=request.template_name,
         )
         return {"job_id": job_id, "status": "missed"}
 
@@ -489,6 +517,8 @@ def _handle_fire(
         occurrence_time=occurrence_key,
         fired_by=sudo_user,
         who=request.who,
+        resolved_device=request.resolved_device,
+        template_name=request.template_name,
     )
 
     try:
@@ -507,6 +537,8 @@ def _handle_fire(
             occurrence_time=occurrence_key,
             detail=str(exc),
             who=request.who,
+            resolved_device=request.resolved_device,
+            template_name=request.template_name,
         )
         notify_error = _notify_webex(
             ctx,
@@ -520,6 +552,9 @@ def _handle_fire(
                 status="configuration_error",
                 occurrence_time=occurrence_key,
                 detail=str(exc),
+                template_id=request.template_id,
+                template_name=request.template_name,
+                resolved_device=request.resolved_device,
             ),
         )
         fire_result: Dict[str, Any] = {
@@ -550,6 +585,8 @@ def _handle_fire(
             occurrence_time=occurrence_key,
             detail=str(exc),
             who=request.who,
+            resolved_device=request.resolved_device,
+            template_name=request.template_name,
         )
         notify_error = _notify_webex(
             ctx,
@@ -563,6 +600,9 @@ def _handle_fire(
                 status="credential_invalid",
                 occurrence_time=occurrence_key,
                 detail=str(exc),
+                template_id=request.template_id,
+                template_name=request.template_name,
+                resolved_device=request.resolved_device,
             ),
         )
         fire_result = {"job_id": job_id, "status": "credential_invalid"}
@@ -586,6 +626,8 @@ def _handle_fire(
             guard=exc.guard,
             detail=str(exc),
             who=request.who,
+            resolved_device=request.resolved_device,
+            template_name=request.template_name,
         )
         notify_error = _notify_webex(
             ctx,
@@ -599,6 +641,9 @@ def _handle_fire(
                 status="rejected",
                 occurrence_time=occurrence_key,
                 detail=str(exc),
+                template_id=request.template_id,
+                template_name=request.template_name,
+                resolved_device=request.resolved_device,
             ),
         )
         fire_result = {"job_id": job_id, "status": "rejected"}
@@ -622,6 +667,8 @@ def _handle_fire(
             occurrence_time=occurrence_key,
             detail=str(exc),
             who=request.who,
+            resolved_device=request.resolved_device,
+            template_name=request.template_name,
         )
         notify_error = _notify_webex(
             ctx,
@@ -635,6 +682,9 @@ def _handle_fire(
                 status="failed",
                 occurrence_time=occurrence_key,
                 detail=str(exc),
+                template_id=request.template_id,
+                template_name=request.template_name,
+                resolved_device=request.resolved_device,
             ),
         )
         fire_result = {"job_id": job_id, "status": "failed"}
@@ -663,6 +713,8 @@ def _handle_fire(
             deployment_id=result["deployment_id"],
             result=final_status,
             who=request.who,
+            resolved_device=request.resolved_device,
+            template_name=request.template_name,
         )
         notify_error = _notify_webex(
             ctx,
@@ -677,6 +729,9 @@ def _handle_fire(
                 occurrence_time=occurrence_key,
                 deployment_id=result["deployment_id"],
                 detail=f"last observed status: {final_status.get('status')!r}",
+                template_id=request.template_id,
+                template_name=request.template_name,
+                resolved_device=request.resolved_device,
             ),
         )
         fire_result = {
@@ -706,6 +761,8 @@ def _handle_fire(
         deployment_id=result["deployment_id"],
         result=final_status,
         who=request.who,
+        resolved_device=request.resolved_device,
+        template_name=request.template_name,
     )
     notify_error = _notify_webex(
         ctx,
@@ -719,6 +776,9 @@ def _handle_fire(
             status="completed",
             occurrence_time=occurrence_key,
             deployment_id=result["deployment_id"],
+            template_id=request.template_id,
+            template_name=request.template_name,
+            resolved_device=request.resolved_device,
         ),
     )
     fire_result = {
@@ -773,12 +833,22 @@ def _handle_list_jobs(
     log file by hand. `None` until this job has actually fired at least
     once - `status` has nothing to poll yet for a job that's only ever
     been `armed`.
+
+    Active-only by default (automation-design doc 17/ADR-0007, tool-
+    owner finding 2026-12-24: this list will only grow noisier as
+    stopped/expired jobs accumulate, and their full history already
+    lives in `audit_log.jsonl` regardless) - pass `all` (truthy) to see
+    every job regardless of status.
     """
+    include_all = bool(args.get("all"))
     jobs = []
     for job_id in store.load_all_job_ids(ctx.jobs_dir):
         request = store.load_job(ctx.jobs_dir, job_id)
         if request is None:
             continue  # raced with a delete between list() and load() - skip, not fatal
+        status = store.job_status(ctx.audit_log_path, job_id)
+        if not include_all and status != "active":
+            continue
         last_deployment_id: Optional[str] = None
         last_fired_at: Optional[str] = None
         for event in audit_log.events_for_job(ctx.audit_log_path, job_id):
@@ -794,10 +864,13 @@ def _handle_list_jobs(
         jobs.append(
             {
                 "job_id": job_id,
-                "status": store.job_status(ctx.audit_log_path, job_id),
+                "status": status,
                 "catalyst_center": request.catalyst_center,
                 "template_id": request.template_id,
+                "template_name": request.template_name,
+                "resolved_device": request.resolved_device,
                 "on_calendar": sched_calendar.render_on_calendar(request.recurrence),
+                "schedule": sched_calendar.describe_recurrence(request.recurrence),
                 "justification": request.justification,
                 "requester": request.requester,
                 "who": request.who,
@@ -985,6 +1058,8 @@ def _sweep_one_job(
                 occurrence_time=occurrence_key,
                 requester=request.requester,
                 who=request.who,
+                template_id=request.template_id,
+                template_name=request.template_name,
             )
         except (CredentialDecryptError, WebexNotifyError, HelperError) as exc:
             # Alert failed - still write the keyed `missed` record below
@@ -1006,6 +1081,8 @@ def _sweep_one_job(
             requester=request.requester,
             occurrence_time=occurrence_key,
             who=request.who,
+            resolved_device=request.resolved_device,
+            template_name=request.template_name,
         )
         alerted.append({"job_id": job_id, "occurrence_time": occurrence_key})
 

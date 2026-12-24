@@ -134,6 +134,32 @@
       "default": null,
       "description": "The real human who ran 'arm', captured from $SUDO_USER at netauto_bridge's own sudo hop - NOT the same guarantee 'requester' carries (ADR-0006 item 7's sudo-verified, never-caller-supplied identity, which the second netauto-svc->root sudo hop always reduces to 'netauto-svc' itself - see docs/adr/0018). Asserted attribution, same trust model aws_prefix_update's own 'who'/'actual_who' fact uses. Optional so an old stored job (armed before this field existed) still loads.",
       "title": "Who"
+    },
+    "resolved_device": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The target device `arm` resolved via the template's own tag (docs/adr/0011), captured at arm time rather than discarded - automation-design doc 17/ADR-0007. Display-only (never read back to decide WHICH device to fire against - that's always re-resolved live at fire time); optional so an old stored job (armed before this field existed) still loads.",
+      "title": "Resolved Device"
+    },
+    "template_name": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The template's own human-readable name, read off the same template-detail lookup `arm` already makes to resolve the target device (docs/adr/0011) - automation-design doc 17/ADR-0007, so messages show a name alongside the opaque `template_id`. Optional so an old stored job (armed before this field existed) still loads.",
+      "title": "Template Name"
     }
   },
   "required": [
