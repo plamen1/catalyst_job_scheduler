@@ -218,6 +218,30 @@ merged with tests and this file updated:
       `shell=True`, args built only from this tool's own validated
       job ids/unit names).
 
+      **Same day, third follow-up: real-human `who` attribution +
+      widened Webex scope** (tool owner directly: "add the user_id
+      from the local machine... update webex chat on arm/fire/stop/
+      expire" - see [ADR-0018](adr/0018-who-attribution-and-widened-webex-scope.md)
+      for the full decision, superseding ADR-0015 items 4/7). New
+      optional `who` field (`schema/models.py`), captured from
+      `$SUDO_USER` inside `netauto_bridge/cli.py` (not `netauto`
+      itself - no version-skew risk, no netauto-side release needed
+      for this). `stop`'s own wire protocol gains an optional second
+      positional for its own, separately-supplied `who`. Webex alerts
+      now fire on `armed`/`stopped`/`completed`/`failed`/
+      `credential_invalid`/`configuration_error`/`rejected`/`missed`
+      (still only the sweep for `missed` - ADR-0015 item 4 unchanged),
+      gated by a new, config-driven `notify_actions` list in
+      `config/webex_notify.yml` (go-live set committed; the tool
+      owner's own planned later shrink to MISSED/ARM/STOP is a config
+      edit, not a release). `expired` intentionally excluded - still
+      no detection mechanism at all. 35 new/changed tests (376 total).
+      `black`/`mypy`/`bandit` clean. **Unverified against the real
+      host**: the Webex credential-decrypt path under `arm`/`stop`'s
+      own root-via-sudo context has never been exercised from that
+      context before (only from `netauto-svc`'s own non-root calls) -
+      flagged in the ADR, not resolved.
+
       **Correction to ADR-0006 while building this**: Decision item 5's
       verb list said "exactly" five verbs but omitted `fire`/`status`,
       which item 2 already said the same helper mediates - added a

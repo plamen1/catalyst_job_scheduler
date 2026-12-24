@@ -57,6 +57,7 @@ MAX_SWITCHES_PER_JOB = 25
 MIN_SCHEDULING_LEAD = timedelta(minutes=2)
 
 _JINJA_MARKERS = ("{{", "{%", "{#")
+_WHO_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 _TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -251,6 +252,20 @@ class JobRequest(BaseModel):
 
     justification: str = Field(..., min_length=1)
     requester: str = Field(..., min_length=1)
+    who: Optional[str] = Field(
+        None,
+        description=(
+            "The real human who ran 'arm', captured from $SUDO_USER at "
+            "netauto_bridge's own sudo hop - NOT the same guarantee "
+            "'requester' carries (ADR-0006 item 7's sudo-verified, "
+            "never-caller-supplied identity, which the second netauto-svc"
+            "->root sudo hop always reduces to 'netauto-svc' itself - see "
+            "docs/adr/0018). Asserted attribution, same trust model "
+            "aws_prefix_update's own 'who'/'actual_who' fact uses. "
+            "Optional so an old stored job (armed before this field "
+            "existed) still loads."
+        ),
+    )
 
     @field_validator("justification")
     @classmethod
@@ -263,3 +278,31 @@ class JobRequest(BaseModel):
         if any(marker in value for marker in _JINJA_MARKERS):
             raise ValueError("justification must not contain Jinja template delimiters")
         return value
+
+    @field_validator("who")
+    @classmethod
+    def _who_is_a_safe_bare_username(cls, value: Optional[str]) -> Optional[str]:
+        # Payload-asserted (docs/adr/0018), not sudo-verified like
+        # `requester` - lands verbatim in Webex markdown and an RFC 5424
+        # syslog line (jobstore/audit_log.py), so a username-shaped
+        # allowlist (no whitespace, no newlines, no markdown/control
+        # characters) closes off both message-injection and log-line
+        # forging at the schema boundary, same spirit as
+        # `_justification_rejects_jinja_markers` above.
+        if value is not None:
+            validate_who(value)
+        return value
+
+
+def validate_who(value: str) -> str:
+    """Shared username-shape check for the `who` field, factored out so
+    `helper/dispatch.py`'s own `stop` wire protocol can reuse it
+    directly - stop's own `who` (who issued THIS stop, not who armed
+    the job) never passes through `JobRequest`'s own validation at all,
+    since it's a per-call attribution, not part of the stored job.
+    """
+    if not _WHO_PATTERN.match(value):
+        raise ValueError(
+            "who must be a bare username: letters, digits, '.', '_', '-' only"
+        )
+    return value

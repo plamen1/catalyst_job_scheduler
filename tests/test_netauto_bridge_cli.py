@@ -12,9 +12,10 @@ def test_build_command_for_fire_runs_directly_no_sudo():
     assert cmd == ["/opt/x/bin/catalyst-job-helper", "fire", "cj-abc123"]
 
 
-def test_build_command_for_arm_still_uses_sudo():
+def test_build_command_for_arm_still_uses_sudo(monkeypatch):
     # arm still writes a systemd unit file - ADR-0003's privilege
     # boundary, unrelated to credentials, unchanged by ADR-0008.
+    monkeypatch.setenv("SUDO_USER", "nedplame")
     argv = ["arm", "--env", "production", "--request", '{"catalyst_center": "dc-east"}']
     cmd = cli.build_command(argv, helper_path="/opt/x/bin/catalyst-job-helper")
     assert cmd == [
@@ -22,14 +23,34 @@ def test_build_command_for_arm_still_uses_sudo():
         "/opt/x/bin/catalyst-job-helper",
         "arm",
         "--request",
-        '{"catalyst_center": "dc-east"}',
+        '{"catalyst_center": "dc-east", "who": "nedplame"}',
     ]
 
 
-def test_build_command_for_stop_still_uses_sudo():
+def test_build_command_for_stop_still_uses_sudo(monkeypatch):
+    # docs/adr/0018 - $SUDO_USER (the real human, not netauto-svc) is
+    # captured here and forwarded as stop's own optional second
+    # positional.
+    monkeypatch.setenv("SUDO_USER", "nedplame")
     argv = ["stop", "--env", "production", "--request", '{"job_id": "cj-abc123"}']
     cmd = cli.build_command(argv, helper_path="/opt/x/bin/h", sudo_bin="/usr/bin/sudo")
-    assert cmd == ["/usr/bin/sudo", "/opt/x/bin/h", "stop", "cj-abc123"]
+    assert cmd == ["/usr/bin/sudo", "/opt/x/bin/h", "stop", "cj-abc123", "nedplame"]
+
+
+def test_build_command_for_arm_falls_back_to_getpass_without_sudo_user(monkeypatch):
+    # docs/adr/0018 - a raw, non-sudo invocation (local dev/testing)
+    # still gets SOME attribution rather than crashing.
+    monkeypatch.delenv("SUDO_USER", raising=False)
+    monkeypatch.setattr(cli.getpass, "getuser", lambda: "devuser")
+    argv = ["arm", "--env", "production", "--request", '{"catalyst_center": "dc-east"}']
+    cmd = cli.build_command(argv, helper_path="/opt/x/bin/h")
+    assert cmd == [
+        "sudo",
+        "/opt/x/bin/h",
+        "arm",
+        "--request",
+        '{"catalyst_center": "dc-east", "who": "devuser"}',
+    ]
 
 
 def test_build_command_for_list_catalyst_centers_runs_directly():
@@ -83,11 +104,12 @@ def test_main_runs_subprocess_and_returns_its_exit_code(monkeypatch):
         return subprocess.CompletedProcess(cmd, 0)
 
     monkeypatch.setattr(cli.subprocess, "run", fake_run)
+    monkeypatch.setenv("SUDO_USER", "nedplame")
     argv = ["stop", "--env", "production", "--request", '{"job_id": "cj-abc123"}']
     rc = cli.main(argv)
     assert rc == 0
     assert calls == [
-        [cli.DEFAULT_SUDO_BIN, cli.DEFAULT_HELPER_PATH, "stop", "cj-abc123"]
+        [cli.DEFAULT_SUDO_BIN, cli.DEFAULT_HELPER_PATH, "stop", "cj-abc123", "nedplame"]
     ]
 
 

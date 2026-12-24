@@ -60,6 +60,24 @@ def test_translate_stop_extracts_job_id_positionally():
     ]
 
 
+def test_translate_stop_appends_who_when_present():
+    # docs/adr/0018 - who is OPTIONAL for stop, unlike every other
+    # positional key this module extracts.
+    assert translate_to_helper_args(
+        "stop", {"job_id": "cj-abc123", "who": "nedplame"}
+    ) == ["stop", "cj-abc123", "nedplame"]
+
+
+def test_translate_stop_requires_job_id():
+    with pytest.raises(TranslateError, match="job_id"):
+        translate_to_helper_args("stop", {"who": "nedplame"})
+
+
+def test_translate_stop_rejects_non_string_who():
+    with pytest.raises(TranslateError, match="who"):
+        translate_to_helper_args("stop", {"job_id": "cj-abc123", "who": 123})
+
+
 def test_translate_status_extracts_job_id_and_deployment_id():
     assert translate_to_helper_args(
         "status", {"job_id": "cj-abc123", "deployment_id": "dep-1"}
