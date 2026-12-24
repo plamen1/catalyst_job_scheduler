@@ -190,11 +190,57 @@ merged with tests and this file updated:
       time verbs; gnoc-service → `fire` only) is written or installed
       yet - M7's job. The real `systemd-creds`/`systemctl` calls are
       unverified against a real host, same bucket as M1's open
-      questions. 48 new tests (148 total, up from 100). `black`/`mypy`/
+      questions.
+      **2026-12-24 real-host finding: `arm` was genuinely broken, not
+      just unverified.** Tool owner directly: "tested arm which
+      apparently work but did not execute against the target device."
+      `systemctl status` on a freshly-armed job's own `.timer` unit
+      showed `disabled`/`Trigger: n/a` - `_handle_arm` called
+      `unit_install.write_job_units` but never
+      `unit_install.enable_job_timer` (which already existed, and
+      already does `daemon-reload` + `enable --now`) - writing the unit
+      files alone never makes systemd act on them. Fixed same day - see
+      [docs/findings/arm-never-enabled-the-timer.md](findings/arm-never-enabled-the-timer.md).
+      **Same-day follow-up: the `stop`/`disable_job_timer` gap above is
+      now also fixed** - tool owner, right after re-testing on the
+      real host: "I see the job that i stoped remained as a unit...
+      it should be automatically cleaned once we stop it." New
+      `unit_install.disable_and_remove_job_timer` (disable --now,
+      delete both unit files, daemon-reload), wired into
+      `_handle_stop`. **Deliberately NOT included**: cleanup for a job
+      that reaches its own `end_date` with no explicit `stop` - that
+      turned out to need building expiry detection itself first
+      (`ACTION_EXPIRED`/`job_status() == "expired"` exist in the
+      schema, nothing ever writes the event) - scoped out as its own
+      future task, see the same findings doc. 48 new tests (148 total, up from 100). `black`/`mypy`/
       `bandit` clean (first subprocess usage in this repo - two `#
       nosec` lines, justified inline: fixed argument lists, no
       `shell=True`, args built only from this tool's own validated
       job ids/unit names).
+
+      **Same day, third follow-up: real-human `who` attribution +
+      widened Webex scope** (tool owner directly: "add the user_id
+      from the local machine... update webex chat on arm/fire/stop/
+      expire" - see [ADR-0018](adr/0018-who-attribution-and-widened-webex-scope.md)
+      for the full decision, superseding ADR-0015 items 4/7). New
+      optional `who` field (`schema/models.py`), captured from
+      `$SUDO_USER` inside `netauto_bridge/cli.py` (not `netauto`
+      itself - no version-skew risk, no netauto-side release needed
+      for this). `stop`'s own wire protocol gains an optional second
+      positional for its own, separately-supplied `who`. Webex alerts
+      now fire on `armed`/`stopped`/`completed`/`failed`/
+      `credential_invalid`/`configuration_error`/`rejected`/`missed`
+      (still only the sweep for `missed` - ADR-0015 item 4 unchanged),
+      gated by a new, config-driven `notify_actions` list in
+      `config/webex_notify.yml` (go-live set committed; the tool
+      owner's own planned later shrink to MISSED/ARM/STOP is a config
+      edit, not a release). `expired` intentionally excluded - still
+      no detection mechanism at all. 35 new/changed tests (376 total).
+      `black`/`mypy`/`bandit` clean. **Unverified against the real
+      host**: the Webex credential-decrypt path under `arm`/`stop`'s
+      own root-via-sudo context has never been exercised from that
+      context before (only from `netauto-svc`'s own non-root calls) -
+      flagged in the ADR, not resolved.
 
       **Correction to ADR-0006 while building this**: Decision item 5's
       verb list said "exactly" five verbs but omitted `fire`/`status`,

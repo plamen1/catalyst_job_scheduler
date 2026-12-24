@@ -97,7 +97,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "One recurring Catalyst Center template-deployment job (v1 is\nrecurring-only - see ADR-0005; one-shot `schedule`/`run-now` are a\ndeferred future feature, not represented here).\n\n`catalyst_center` and `template_id` are opaque identifiers chosen\nfrom lists netauto itself resolves (the configured Catalyst Center\ninventory, and that CC's own template catalog) - this schema only\nvalidates that something was actually chosen, not that it's a real\nid; a real id gets confirmed live against the CC's own API at\ndispatch time, the same \"selected from a list, re-validated against\nthe live system before acting\" shape aws_prefix_update already uses\nfor its target-confirmation preview.\n\nThere is no `switches` field - the template itself already has a\nfixed set of target switches in Catalyst Center (ADR-0004). This\nschema's job is to say WHICH template runs and how often, and WHY -\nnot which devices, since the template already answers that.\n\n`extra=\"forbid\"` (here and on `Recurrence`) is deliberate: a caller\npassing a stale `run_trigger`/`scheduled_time`/`switches` field from\nbefore this model's recurring-only rework must be rejected loudly,\nnot silently ignored (T2's \"fail loud, not silent\" guardrail, doc 02\n\u00a7D).",
+  "description": "One recurring Catalyst Center template-deployment job (v1 is\nrecurring-only - see ADR-0005; one-shot `schedule`/`run-now` are a\ndeferred future feature, not represented here).\n\n`catalyst_center` and `template_id` are opaque identifiers chosen\nfrom lists netauto itself resolves (the configured Catalyst Center\ninventory, and that CC's own template catalog) - this schema only\nvalidates that something was actually chosen, not that it's a real\nid. `catalyst_center` is confirmed at dispatch time against\n`helper/cc_registry.py`'s own local instance registry (ADR-0007) -\na real id, but for an instance this tool doesn't know about, is\nrejected there, not here. `template_id` still needs live\nconfirmation against the CC's own API (M4) - the same \"selected from\na list, re-validated against the live system before acting\" shape\naws_prefix_update already uses for its target-confirmation preview.\n\nThere is no `switches` field - the template itself already has a\nfixed set of target switches in Catalyst Center (ADR-0004). This\nschema's job is to say WHICH template runs and how often, and WHY -\nnot which devices, since the template already answers that.\n\n`extra=\"forbid\"` (here and on `Recurrence`) is deliberate: a caller\npassing a stale `run_trigger`/`scheduled_time`/`switches` field from\nbefore this model's recurring-only rework must be rejected loudly,\nnot silently ignored (T2's \"fail loud, not silent\" guardrail, doc 02\n\u00a7D).",
   "properties": {
     "catalyst_center": {
       "minLength": 1,
@@ -121,6 +121,19 @@
       "minLength": 1,
       "title": "Requester",
       "type": "string"
+    },
+    "who": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The real human who ran 'arm', captured from $SUDO_USER at netauto_bridge's own sudo hop - NOT the same guarantee 'requester' carries (ADR-0006 item 7's sudo-verified, never-caller-supplied identity, which the second netauto-svc->root sudo hop always reduces to 'netauto-svc' itself - see docs/adr/0018). Asserted attribution, same trust model aws_prefix_update's own 'who'/'actual_who' fact uses. Optional so an old stored job (armed before this field existed) still loads.",
+      "title": "Who"
     }
   },
   "required": [

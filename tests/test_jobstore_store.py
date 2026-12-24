@@ -49,6 +49,20 @@ def test_create_job_persists_and_writes_armed_event(tmp_path):
     assert events[0]["requester"] == "gnoc.engineer"
 
 
+def test_create_job_writes_who_on_the_armed_event(tmp_path):
+    # docs/adr/0018 - the real human (captured upstream, at
+    # netauto_bridge's own sudo hop) must reach the armed audit event.
+    jobs_dir, log_path = _dirs(tmp_path)
+    req = _job(who="nedplame")
+    store.create_job(jobs_dir, log_path, "cj-abc", req)
+
+    [event] = audit_log.events_for_job(log_path, "cj-abc")
+    assert event["who"] == "nedplame"
+
+    loaded = store.load_job(jobs_dir, "cj-abc")
+    assert loaded.who == "nedplame"
+
+
 def test_create_job_rejects_duplicate_job_id(tmp_path):
     jobs_dir, log_path = _dirs(tmp_path)
     req = _job()

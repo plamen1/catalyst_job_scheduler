@@ -18,12 +18,12 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, cast
+from typing import Any, Callable, Dict, List, Optional, Tuple, cast
 
 import requests
 
 from jobstore import audit_log, claims, store, watermark
-from schema.models import JobRequest
+from schema.models import JobRequest, validate_who
 from scheduling import calendar as sched_calendar
 from scheduling import units as sched_units
 
@@ -251,6 +251,44 @@ def _call_cc_client(verb: str, fn: Any, *args: Any) -> Any:
         raise HelperError(f"{verb} failed: {exc}") from exc
 
 
+def _notify_webex(
+    ctx: HelperContext, action: str, send: Callable[[str, str], None]
+) -> Optional[str]:
+    """docs/adr/0018 - best-effort Webex notification shared by
+    `arm`/`stop`/`fire`'s own terminal outcomes. Silently a no-op (not
+    an error) when Webex isn't configured at all (`vault_pass_path`/
+    `webex_notify_path`/`webex_room_config_path` unset) - unlike
+    `_handle_sweep`, which hard-requires it (ADR-0015, that verb has no
+    other job), these three verbs' own real job (creating/stopping/
+    firing a job) must never be blocked by a notification channel
+    that was never set up. Returns an error string, never raises - the
+    caller surfaces it in its own return dict (`notify_error`) rather
+    than failing the action itself, mirroring `_handle_sweep`'s own
+    `errors` list (never retried, never allowed to mask the real
+    audit write that already happened).
+    """
+    if (
+        ctx.vault_pass_path is None
+        or ctx.webex_notify_path is None
+        or ctx.webex_room_config_path is None
+    ):
+        return None
+    try:
+        notify_actions = webex_notify.load_notify_actions(ctx.webex_room_config_path)
+        if action not in notify_actions:
+            return None
+        bot_token = vault_credential.decrypt_webex_credential(
+            ctx.vault_pass_path,
+            ctx.webex_notify_path,
+            ansible_vault_bin=ctx.ansible_vault_bin,
+        )
+        room_id = webex_notify.load_room_id(ctx.webex_room_config_path)
+        send(bot_token, room_id)
+        return None
+    except (CredentialDecryptError, WebexNotifyError) as exc:
+        return str(exc)
+
+
 def _handle_arm(
     args: Dict[str, Any], *, sudo_user: str, ctx: HelperContext, now: Optional[datetime]
 ) -> Dict[str, Any]:
@@ -294,13 +332,68 @@ def _handle_arm(
     )  # local import - keeps dispatch importable with no systemctl on PATH
 
     unit_install.write_job_units(ctx.units_dir, job_id, on_calendar, ctx.helper_path)
-    return {"job_id": job_id, "on_calendar": on_calendar}
+    # Real-usage-caught gap (2026-12-24, tool owner directly: "tested
+    # arm which apparently work but did not execute against the target
+    # device"): writing the unit files alone does not make systemd act
+    # on them - `enable_job_timer` (daemon-reload, then `enable --now`)
+    # already existed for exactly this, but nothing ever called it, so
+    # every armed job's timer sat on disk `disabled`/`Trigger: n/a`
+    # forever (confirmed on the real host: `systemctl status` on a
+    # freshly-armed job's own `.timer` unit).
+    try:
+        unit_install.enable_job_timer(job_id)
+    except unit_install.SystemctlError as exc:
+        raise HelperError(
+            f"arm succeeded but could not enable the timer: {exc}"
+        ) from exc
+
+    # docs/adr/0018 - only after the timer is actually live, same
+    # "don't notify on a half-finished arm" reasoning as the systemctl
+    # call right above.
+    notify_error = _notify_webex(
+        ctx,
+        audit_log.ACTION_ARMED,
+        lambda bot_token, room_id: webex_notify.send_armed_alert(
+            bot_token,
+            room_id,
+            job_id=job_id,
+            requester=request.requester,
+            who=request.who,
+            catalyst_center=request.catalyst_center,
+            template_id=request.template_id,
+            on_calendar=on_calendar,
+            justification=request.justification,
+        ),
+    )
+    result: Dict[str, Any] = {
+        "job_id": job_id,
+        "on_calendar": on_calendar,
+        "who": request.who,
+    }
+    if notify_error:
+        result["notify_error"] = notify_error
+    return result
 
 
 def _handle_stop(
     args: Dict[str, Any], *, sudo_user: str, ctx: HelperContext, now: Optional[datetime]
 ) -> Dict[str, Any]:
     job_id = _require_str(args, "job_id")
+    # docs/adr/0018 - who issued THIS stop (never the job's own arm-time
+    # `who`/`requester` - a different human may stop a job than armed
+    # it). Optional/payload-asserted, same trust model as `JobRequest`'s
+    # own `who` field - validated with the exact same username-shape
+    # rule, reused rather than re-derived, since it never passes
+    # through JobRequest itself (stop's own wire shape is positional,
+    # not the --request JSON form, see helper/cli.py's parse_argv).
+    stop_who = args.get("who")
+    if stop_who is not None:
+        if not isinstance(stop_who, str):
+            raise HelperError("who must be a string when provided")
+        try:
+            validate_who(stop_who)
+        except ValueError as exc:
+            raise HelperError(f"invalid who: {exc}") from exc
     request = store.load_job(ctx.jobs_dir, job_id)
     if request is None:
         raise HelperError(f"no such job: {job_id!r}")
@@ -310,12 +403,43 @@ def _handle_stop(
         job_id=job_id,
         requester=request.requester,
         stopped_by=sudo_user,
+        who=stop_who,
     )
-    # Known gap (docs/ROADMAP.md M3 entry): this does not yet call
-    # unit_install.disable_job_timer - the timer unit stays enabled.
-    # _handle_fire's own job_status check below is today's only backstop
-    # against that race, not a substitute for actually disabling it.
-    return {"job_id": job_id, "status": "stopped"}
+    from helper import (
+        unit_install,
+    )  # local import - keeps dispatch importable with no systemctl on PATH
+
+    # Real-usage finding (2026-12-24, tool owner directly: "I see the
+    # job that i stoped remained as a unit... it should be
+    # automatically cleaned once we stop it"). The audit event above
+    # already makes this job logically "stopped" - _handle_fire's own
+    # job_status check refuses to run it regardless of what happens
+    # below - but a SystemctlError here still surfaces as an error
+    # (same treatment as arm's own enable_job_timer call), since the
+    # operator needs to know the unit cleanup itself didn't complete
+    # and may need a retry, even though the job itself is already safe.
+    try:
+        unit_install.disable_and_remove_job_timer(ctx.units_dir, job_id)
+    except unit_install.SystemctlError as exc:
+        raise HelperError(
+            f"job stopped but could not remove its timer unit: {exc}"
+        ) from exc
+
+    notify_error = _notify_webex(
+        ctx,
+        audit_log.ACTION_STOPPED,
+        lambda bot_token, room_id: webex_notify.send_stopped_alert(
+            bot_token,
+            room_id,
+            job_id=job_id,
+            requester=request.requester,
+            who=stop_who,
+        ),
+    )
+    result: Dict[str, Any] = {"job_id": job_id, "status": "stopped", "who": stop_who}
+    if notify_error:
+        result["notify_error"] = notify_error
+    return result
 
 
 def _handle_fire(
@@ -346,6 +470,7 @@ def _handle_fire(
             action=audit_log.ACTION_MISSED,
             job_id=job_id,
             requester=request.requester,
+            who=request.who,
         )
         return {"job_id": job_id, "status": "missed"}
 
@@ -363,6 +488,7 @@ def _handle_fire(
         requester=request.requester,
         occurrence_time=occurrence_key,
         fired_by=sudo_user,
+        who=request.who,
     )
 
     try:
@@ -380,8 +506,29 @@ def _handle_fire(
             requester=request.requester,
             occurrence_time=occurrence_key,
             detail=str(exc),
+            who=request.who,
         )
-        return {"job_id": job_id, "status": "configuration_error"}
+        notify_error = _notify_webex(
+            ctx,
+            audit_log.ACTION_CONFIGURATION_ERROR,
+            lambda bot_token, room_id: webex_notify.send_fire_outcome_alert(
+                bot_token,
+                room_id,
+                job_id=job_id,
+                requester=request.requester,
+                who=request.who,
+                status="configuration_error",
+                occurrence_time=occurrence_key,
+                detail=str(exc),
+            ),
+        )
+        fire_result: Dict[str, Any] = {
+            "job_id": job_id,
+            "status": "configuration_error",
+        }
+        if notify_error:
+            fire_result["notify_error"] = notify_error
+        return fire_result
 
     try:
         result = ctx.cc_client.deploy(instance, request.template_id)
@@ -402,8 +549,26 @@ def _handle_fire(
             requester=request.requester,
             occurrence_time=occurrence_key,
             detail=str(exc),
+            who=request.who,
         )
-        return {"job_id": job_id, "status": "credential_invalid"}
+        notify_error = _notify_webex(
+            ctx,
+            audit_log.ACTION_CREDENTIAL_INVALID,
+            lambda bot_token, room_id: webex_notify.send_fire_outcome_alert(
+                bot_token,
+                room_id,
+                job_id=job_id,
+                requester=request.requester,
+                who=request.who,
+                status="credential_invalid",
+                occurrence_time=occurrence_key,
+                detail=str(exc),
+            ),
+        )
+        fire_result = {"job_id": job_id, "status": "credential_invalid"}
+        if notify_error:
+            fire_result["notify_error"] = notify_error
+        return fire_result
     except TargetResolutionRejected as exc:
         # docs/adr/0011 - a KNOWN, anticipated guardrail (no tag,
         # ambiguous tag, zero/multiple online devices) rejected this,
@@ -420,8 +585,26 @@ def _handle_fire(
             occurrence_time=occurrence_key,
             guard=exc.guard,
             detail=str(exc),
+            who=request.who,
         )
-        return {"job_id": job_id, "status": "rejected"}
+        notify_error = _notify_webex(
+            ctx,
+            audit_log.ACTION_REJECTED,
+            lambda bot_token, room_id: webex_notify.send_fire_outcome_alert(
+                bot_token,
+                room_id,
+                job_id=job_id,
+                requester=request.requester,
+                who=request.who,
+                status="rejected",
+                occurrence_time=occurrence_key,
+                detail=str(exc),
+            ),
+        )
+        fire_result = {"job_id": job_id, "status": "rejected"}
+        if notify_error:
+            fire_result["notify_error"] = notify_error
+        return fire_result
     except Exception as exc:  # noqa: BLE001 - deliberate, see below
         # `fired` has ALREADY been written above - letting ANYTHING
         # else escape here (a bad credential decrypt, a malformed TLS
@@ -438,8 +621,26 @@ def _handle_fire(
             requester=request.requester,
             occurrence_time=occurrence_key,
             detail=str(exc),
+            who=request.who,
         )
-        return {"job_id": job_id, "status": "failed"}
+        notify_error = _notify_webex(
+            ctx,
+            audit_log.ACTION_FAILED,
+            lambda bot_token, room_id: webex_notify.send_fire_outcome_alert(
+                bot_token,
+                room_id,
+                job_id=job_id,
+                requester=request.requester,
+                who=request.who,
+                status="failed",
+                occurrence_time=occurrence_key,
+                detail=str(exc),
+            ),
+        )
+        fire_result = {"job_id": job_id, "status": "failed"}
+        if notify_error:
+            fire_result["notify_error"] = notify_error
+        return fire_result
 
     # docs/adr/0013 - the deploy POST succeeding is not completion;
     # only an explicit, polled "SUCCESS" is. Anything else (an
@@ -461,8 +662,31 @@ def _handle_fire(
             ),
             deployment_id=result["deployment_id"],
             result=final_status,
+            who=request.who,
         )
-        return {"job_id": job_id, "status": "failed", "result": final_status}
+        notify_error = _notify_webex(
+            ctx,
+            audit_log.ACTION_FAILED,
+            lambda bot_token, room_id: webex_notify.send_fire_outcome_alert(
+                bot_token,
+                room_id,
+                job_id=job_id,
+                requester=request.requester,
+                who=request.who,
+                status="failed",
+                occurrence_time=occurrence_key,
+                deployment_id=result["deployment_id"],
+                detail=f"last observed status: {final_status.get('status')!r}",
+            ),
+        )
+        fire_result = {
+            "job_id": job_id,
+            "status": "failed",
+            "result": final_status,
+        }
+        if notify_error:
+            fire_result["notify_error"] = notify_error
+        return fire_result
 
     audit_log.append_event(
         ctx.audit_log_path,
@@ -481,8 +705,30 @@ def _handle_fire(
         # raw audit log file by hand.
         deployment_id=result["deployment_id"],
         result=final_status,
+        who=request.who,
     )
-    return {"job_id": job_id, "status": "completed", "result": final_status}
+    notify_error = _notify_webex(
+        ctx,
+        audit_log.ACTION_COMPLETED,
+        lambda bot_token, room_id: webex_notify.send_fire_outcome_alert(
+            bot_token,
+            room_id,
+            job_id=job_id,
+            requester=request.requester,
+            who=request.who,
+            status="completed",
+            occurrence_time=occurrence_key,
+            deployment_id=result["deployment_id"],
+        ),
+    )
+    fire_result = {
+        "job_id": job_id,
+        "status": "completed",
+        "result": final_status,
+    }
+    if notify_error:
+        fire_result["notify_error"] = notify_error
+    return fire_result
 
 
 def _handle_list_catalyst_centers(
@@ -554,6 +800,7 @@ def _handle_list_jobs(
                 "on_calendar": sched_calendar.render_on_calendar(request.recurrence),
                 "justification": request.justification,
                 "requester": request.requester,
+                "who": request.who,
                 "last_deployment_id": last_deployment_id,
                 "last_fired_at": last_fired_at,
             }
@@ -737,6 +984,7 @@ def _sweep_one_job(
                 job_id=job_id,
                 occurrence_time=occurrence_key,
                 requester=request.requester,
+                who=request.who,
             )
         except (CredentialDecryptError, WebexNotifyError, HelperError) as exc:
             # Alert failed - still write the keyed `missed` record below
@@ -757,6 +1005,7 @@ def _sweep_one_job(
             job_id=job_id,
             requester=request.requester,
             occurrence_time=occurrence_key,
+            who=request.who,
         )
         alerted.append({"job_id": job_id, "occurrence_time": occurrence_key})
 

@@ -804,6 +804,7 @@ rejected loudly, not silently ignored.
 | `recurrence` | object | yes | See `Recurrence` below |
 | `justification` | string | yes | Free text, rejected if it contains Jinja template delimiters |
 | `requester` | string | yes | The GNOC engineer's identity |
+| `who` | string | no | The real human who ran `arm` (docs/adr/0018) - captured from `$SUDO_USER` at `netauto_bridge`'s own sudo hop, payload-asserted (NOT sudo-verified like `requester` - see ADR-0006 item 7), same bare-username allowlist as `requester`. Optional so a job armed before this field existed still loads |
 
 ### `Recurrence`
 
@@ -878,8 +879,47 @@ and the new missed-job sweep (`_handle_sweep`, its own systemd timer,
 `gnoc-service`) — proactive, catches an occurrence that never fired at
 all (the VM was down, the timer unit itself was never installed, etc.)
 and writes a KEYED record (`occurrence_time` set). Only the sweep's
-own write ever triggers a Webex alert; the guard's write never did and
-still doesn't. Forwarded to syslog as of this change — see below.
+own write ever triggers its `missed` Webex alert (ADR-0015 item 4,
+unchanged by ADR-0018 below); the guard's write never did and still
+doesn't. Forwarded to syslog as of this change — see below.
+
+**Real-human attribution (`who`, docs/adr/0018)** rides on every audit
+record for a job that carries it: `armed`, `fired`, `stopped`,
+`missed`, `completed`, `rejected`, `credential_invalid`,
+`configuration_error`, and `failed` all include `who` (`null` for a
+job armed before this field existed, or armed outside `netauto`
+entirely). `stop`'s own `who` is a SEPARATE value from the job's
+arm-time `who` — a different human may stop a job than armed it;
+`_handle_stop`'s own `stopped` event carries the job's original
+`requester` plus `stopped_by` (the sudo-verified identity that ran
+`stop`, unchanged since ADR-0004) AND its own `who`, which is the
+stop call's own, separately-supplied attribution — never the job's
+arm-time `who`.
+
+## Webex notifications
+
+**Widened beyond missed-only as of docs/adr/0018** (superseding
+ADR-0015 Decision items 4 and 7): `armed`, `stopped`, `completed`,
+`failed`, `credential_invalid`, `configuration_error`, `rejected`, and
+`missed` (still sent only by the sweep, never by `fire`'s own
+late-start guard) each trigger one Webex message, keyed to the real
+human via `who` (falling back to `requester` for an old job). `fire`
+alerts on its own terminal **outcome** only — one message per
+occurrence, never a second one for the intermediate `fired` claim
+event, and never for `missed`/`skipped`/`already_claimed`. `expired`
+is not in this list — there is no expiry-detection mechanism built
+yet (deferred, its own task).
+
+**Which actions actually send is config-driven**, not fixed in code:
+`config/webex_notify.yml`'s own `notify_actions` list (plain,
+non-secret, same ADR-0016 treatment as `webex_room_id` in the same
+file) — ships today with the full go-live set above. Shrinking this
+later (the tool owner's own stated plan, once the tool has been live
+long enough: "shrink... to only MISSED/ARM/STOP") is a one-line edit
+to that file on the real host, never a code change or a release.
+Webex sending is always best-effort: a failed send never blocks
+`arm`/`stop`/`fire`'s own real action, and surfaces as a `notify_error`
+string on that call's own return value instead of raising.
 
 ## Syslog forwarding
 
@@ -935,7 +975,9 @@ helper/            This tool's helper (docs/adr/0003/0006/0007/0008/0009) -
                     `sweep` - M5), vault_credential.py
                     (sole ansible-vault decrypt site - also decrypts
                     authentication/webex_notify.yml now, M5),
-                    webex_notify.py (the sweep's one Webex POST, M5),
+                    webex_notify.py (Webex POSTs for armed/stopped/
+                    fire-outcomes/missed, docs/adr/0018 - started as
+                    just the sweep's one missed-job POST, M5),
                     tls_policy.py
                     (fixed CA bundle/verify toggle), cc_registry.py
                     (the non-secret instance registry), netbox_registry.py
@@ -959,7 +1001,9 @@ config/            catalyst_centers.json (real, non-secret per-instance
                     catalyst_center_credentials.example.yml, tls_policy.json,
                     tls_policy.example.json, webex_notify.yml (real,
                     plain, non-secret webex_room_id - ships with a
-                    CHANGE-ME placeholder, ADR-0016), syslog.json (real,
+                    CHANGE-ME placeholder, ADR-0016 - plus
+                    notify_actions, the config-driven alert-scope list,
+                    docs/adr/0018), syslog.json (real,
                     plain, non-secret syslog_host/syslog_port/
                     reporting_host - ships with CHANGE-ME placeholders,
                     ADR-0015/0016)

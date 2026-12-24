@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from helper import netbox_registry, vault_credential, webex_notify
+from helper import netbox_registry, unit_install, vault_credential, webex_notify
 from helper.cc_client import CatalystCenterAuthRejected
 from helper.cc_registry import CatalystCenterInstance
 from helper.dispatch import (
@@ -14,7 +14,7 @@ from helper.dispatch import (
     HelperError,
     dispatch,
 )
-from jobstore import audit_log, watermark
+from jobstore import audit_log, store, watermark
 from schema.models import JobRequest
 from scheduling.calendar import occurrence_key
 
@@ -161,6 +161,27 @@ def test_arm_persists_job_and_writes_units(ctx):
     assert audit_log.has_event(ctx.audit_log_path, job_id, "armed")
 
 
+def test_arm_enables_the_job_timer(ctx, _fake_enable_job_timer):
+    # Real-usage-caught gap (2026-12-24, tool owner directly: "tested
+    # arm which apparently work but did not execute against the target
+    # device"): writing the unit files alone never made systemd act on
+    # them - confirmed on the real host via `systemctl status` showing
+    # a freshly-armed job's own timer `disabled`/`Trigger: n/a`.
+    # unit_install.enable_job_timer already existed for exactly this;
+    # nothing ever called it.
+    result = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    assert _fake_enable_job_timer == [result["job_id"]]
+
+
+def test_arm_wraps_systemctl_failure_as_helper_error(ctx, monkeypatch):
+    def fail(job_id):
+        raise unit_install.SystemctlError("'systemctl' not found on PATH")
+
+    monkeypatch.setattr(unit_install, "enable_job_timer", fail)
+    with pytest.raises(HelperError, match="could not enable the timer"):
+        dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+
+
 def test_arm_stamps_requester_from_sudo_user_not_payload(ctx):
     # ADR-0006 item 7 - even if a caller tried to pass its own requester,
     # arm must ignore it and use sudo_user instead.
@@ -214,6 +235,39 @@ def test_arm_rejects_template_with_no_tag(ctx):
     assert not ctx.jobs_dir.is_dir() or list(ctx.jobs_dir.glob("*")) == []
 
 
+def test_arm_persists_who_and_sends_armed_webex_alert(ctx, _fake_webex):
+    # docs/adr/0018 - the real human (captured upstream, at
+    # netauto_bridge's own sudo hop) rides through on the job itself,
+    # and triggers one Webex alert.
+    payload = _arm_payload(who="nedplame")
+    result = dispatch("arm", payload, sudo_user="netauto-svc", ctx=ctx)
+    assert result["who"] == "nedplame"
+    [event] = audit_log.events_for_job(ctx.audit_log_path, result["job_id"])
+    assert event["who"] == "nedplame"
+    assert _fake_webex == [("armed", result["job_id"], "netauto-svc", "nedplame")]
+
+
+def test_arm_without_who_still_works_and_notifies(ctx, _fake_webex):
+    # Optional field - an old caller (direct helper invocation, no
+    # netauto_bridge in the loop) never supplies it.
+    result = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    assert result["who"] is None
+    assert _fake_webex == [("armed", result["job_id"], "alice", None)]
+
+
+def test_arm_surfaces_notify_error_without_failing(ctx, monkeypatch):
+    # docs/adr/0018 - Webex is best-effort; a send failure must not
+    # block the arm itself (the timer is already live by this point).
+    monkeypatch.setattr(
+        webex_notify,
+        "send_armed_alert",
+        lambda *a, **k: (_ for _ in ()).throw(webex_notify.WebexNotifyError("boom")),
+    )
+    result = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    assert result["job_id"]
+    assert "boom" in result["notify_error"]
+
+
 def test_arm_rejects_template_resolving_to_multiple_devices(ctx):
     from helper.cc_client import TargetResolutionRejected
 
@@ -241,6 +295,84 @@ def test_stop_writes_event_with_original_requester_and_stopped_by(ctx):
     stopped = [e for e in events if e["action"] == "stopped"][0]
     assert stopped["requester"] == "alice"
     assert stopped["stopped_by"] == "bob"
+
+
+def test_stop_removes_the_job_timer(ctx, _fake_disable_and_remove_job_timer):
+    # Real-usage finding (2026-12-24, tool owner directly: "I see the
+    # job that i stoped remained as a unit... it should be
+    # automatically cleaned once we stop it"). stop/disable alone left
+    # the unit files on disk forever - this is the fix.
+    armed = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    job_id = armed["job_id"]
+    dispatch("stop", {"job_id": job_id}, sudo_user="alice", ctx=ctx)
+    assert _fake_disable_and_remove_job_timer == [job_id]
+
+
+def test_stop_accepts_who_separately_from_arm_time_attribution(ctx, _fake_webex):
+    # docs/adr/0018 - a different human may stop a job than armed it;
+    # stop's own `who` is never the job's arm-time attribution.
+    armed = dispatch(
+        "arm", _arm_payload(who="nedplame"), sudo_user="netauto-svc", ctx=ctx
+    )
+    job_id = armed["job_id"]
+    result = dispatch(
+        "stop",
+        {"job_id": job_id, "who": "someoneelse"},
+        sudo_user="netauto-svc",
+        ctx=ctx,
+    )
+    assert result["who"] == "someoneelse"
+    events = audit_log.events_for_job(ctx.audit_log_path, job_id)
+    stopped = [e for e in events if e["action"] == "stopped"][0]
+    assert stopped["requester"] == "netauto-svc"
+    assert stopped["who"] == "someoneelse"
+    assert ("armed", job_id, "netauto-svc", "nedplame") in _fake_webex
+    assert ("stopped", job_id, "netauto-svc", "someoneelse") in _fake_webex
+
+
+def test_stop_without_who_still_works(ctx, _fake_webex):
+    armed = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    job_id = armed["job_id"]
+    result = dispatch("stop", {"job_id": job_id}, sudo_user="alice", ctx=ctx)
+    assert result["who"] is None
+    assert ("stopped", job_id, "alice", None) in _fake_webex
+
+
+def test_stop_rejects_non_string_who(ctx):
+    armed = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    job_id = armed["job_id"]
+    with pytest.raises(HelperError, match="who must be a string"):
+        dispatch("stop", {"job_id": job_id, "who": 123}, sudo_user="alice", ctx=ctx)
+
+
+def test_stop_rejects_malformed_who(ctx):
+    # Same username-shape validator schema/models.py's own `who` field
+    # uses (docs/adr/0018) - stop's own `who` never passes through
+    # JobRequest, so this is validated separately, by hand.
+    armed = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    job_id = armed["job_id"]
+    with pytest.raises(HelperError, match="invalid who"):
+        dispatch(
+            "stop",
+            {"job_id": job_id, "who": "not a valid username"},
+            sudo_user="alice",
+            ctx=ctx,
+        )
+
+
+def test_stop_wraps_systemctl_failure_as_helper_error(ctx, monkeypatch):
+    armed = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    job_id = armed["job_id"]
+
+    def fail(units_dir, job_id):
+        raise unit_install.SystemctlError("'systemctl' not found on PATH")
+
+    monkeypatch.setattr(unit_install, "disable_and_remove_job_timer", fail)
+    with pytest.raises(HelperError, match="could not remove its timer unit"):
+        dispatch("stop", {"job_id": job_id}, sudo_user="alice", ctx=ctx)
+    # The audit event itself must already be durable - the job is
+    # logically stopped even though cleanup failed.
+    assert store.job_status(ctx.audit_log_path, job_id) == "stopped"
 
 
 # --- fire ------------------------------------------------------------------
@@ -282,6 +414,51 @@ def test_fire_success_writes_fired_then_completed(ctx):
     # (below) is the real consumer of this field now.
     completed = audit_log.events_for_job(ctx.audit_log_path, job_id)[2]
     assert completed["deployment_id"] == ctx.cc_client.deploy_result["deployment_id"]
+
+
+def test_fire_completed_sends_exactly_one_webex_alert(ctx, _fake_webex):
+    # docs/adr/0018 - one message per terminal outcome; never a second
+    # one for the intermediate `fired` claim event.
+    armed = dispatch(
+        "arm", _arm_payload(who="nedplame"), sudo_user="netauto-svc", ctx=ctx
+    )
+    job_id = armed["job_id"]
+    now = datetime(2027, 1, 1, 2, 0, tzinfo=timezone.utc)
+    dispatch("fire", {"job_id": job_id}, sudo_user="gnoc-service", ctx=ctx, now=now)
+    fire_sent = [s for s in _fake_webex if s[0] == "fire"]
+    assert fire_sent == [("fire", job_id, "netauto-svc", "nedplame", "completed")]
+
+
+def test_fire_missed_sends_no_webex_alert(ctx, _fake_webex):
+    # ADR-0015 item 4 - the sweep is the sole missed-alerter; the
+    # late-start guard inside _handle_fire must never send its own.
+    armed = dispatch(
+        "arm",
+        _arm_payload(
+            recurrence={"frequency": "daily", "time": "02:00", "timezone": "UTC"}
+        ),
+        sudo_user="alice",
+        ctx=ctx,
+    )
+    job_id = armed["job_id"]
+    way_off = datetime(2027, 1, 1, 14, 0, tzinfo=timezone.utc)  # noon off from 02:00
+    result = dispatch(
+        "fire", {"job_id": job_id}, sudo_user="gnoc-service", ctx=ctx, now=way_off
+    )
+    assert result["status"] == "missed"
+    assert [s for s in _fake_webex if s[0] == "fire"] == []
+
+
+def test_fire_failed_sends_webex_alert(ctx, monkeypatch, _fake_webex):
+    monkeypatch.setattr("helper.dispatch.time.sleep", lambda seconds: None)
+    ctx.cc_client.status_result = {"status": "FAILURE", "devices": []}
+    armed = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    job_id = armed["job_id"]
+    now = datetime(2027, 1, 1, 2, 0, tzinfo=timezone.utc)
+    dispatch("fire", {"job_id": job_id}, sudo_user="gnoc-service", ctx=ctx, now=now)
+    assert [s for s in _fake_webex if s[0] == "fire"] == [
+        ("fire", job_id, "alice", None, "failed")
+    ]
 
 
 def test_fire_polls_through_non_terminal_statuses_before_completed(ctx, monkeypatch):
@@ -561,6 +738,7 @@ def test_list_jobs_includes_armed_job_with_no_deployment_yet(ctx):
             "on_calendar": armed["on_calendar"],
             "justification": "nightly prune",
             "requester": "alice",
+            "who": None,
             "last_deployment_id": None,
             "last_fired_at": None,
         }
@@ -840,17 +1018,82 @@ def _create_job(ctx, job_id, *, armed_at="2025-12-01T00:00:00Z", **overrides):
 
 
 @pytest.fixture(autouse=True)
+def _fake_enable_job_timer(monkeypatch):
+    """`_handle_arm` now calls `unit_install.enable_job_timer` for real
+    (2026-12-24 fix - see test_arm_enables_the_job_timer below) - a
+    real `systemctl` subprocess call this dev machine (and CI) has no
+    systemd to run at all. Faked out globally, same shape as
+    `_fake_webex` below; tests that care about the call itself override
+    this via their own monkeypatch.setattr(unit_install, ...) call,
+    same pattern _fake_webex's own callers use for `sent`.
+    """
+    calls = []
+    monkeypatch.setattr(
+        unit_install, "enable_job_timer", lambda job_id: calls.append(job_id)
+    )
+    return calls
+
+
+@pytest.fixture(autouse=True)
+def _fake_disable_and_remove_job_timer(monkeypatch):
+    """`_handle_stop`'s own counterpart to `_fake_enable_job_timer`
+    above (2026-12-24 fix - see test_stop_removes_the_job_timer
+    below): `unit_install.disable_and_remove_job_timer` is also real
+    systemctl process I/O, faked out globally the same way.
+    """
+    calls = []
+    monkeypatch.setattr(
+        unit_install,
+        "disable_and_remove_job_timer",
+        lambda units_dir, job_id: calls.append(job_id),
+    )
+    return calls
+
+
+@pytest.fixture(autouse=True)
 def _fake_webex(monkeypatch):
     monkeypatch.setattr(
         vault_credential, "decrypt_webex_credential", lambda *a, **k: "fake-token"
     )
     monkeypatch.setattr(webex_notify, "load_room_id", lambda *a, **k: "fake-room")
+    # docs/adr/0018 - the committed config/webex_notify.yml doesn't
+    # exist in these tests' own temp ctx at all; defaulting to the real
+    # module's own DEFAULT_NOTIFY_ACTIONS here (rather than hitting a
+    # FileNotFoundError that _notify_webex would otherwise swallow into
+    # a `notify_error` on every single arm/stop/fire result) keeps
+    # these tests exercising the SEND path, same as before this ADR.
+    monkeypatch.setattr(
+        webex_notify,
+        "load_notify_actions",
+        lambda *a, **k: webex_notify.DEFAULT_NOTIFY_ACTIONS,
+    )
     sent = []
     monkeypatch.setattr(
         webex_notify,
         "send_missed_job_alert",
-        lambda *a, job_id, occurrence_time, requester: sent.append(
-            (job_id, occurrence_time, requester)
+        lambda *a, job_id, occurrence_time, requester, who=None: sent.append(
+            ("missed", job_id, occurrence_time, requester, who)
+        ),
+    )
+    monkeypatch.setattr(
+        webex_notify,
+        "send_armed_alert",
+        lambda *a, job_id, requester, who, **k: sent.append(
+            ("armed", job_id, requester, who)
+        ),
+    )
+    monkeypatch.setattr(
+        webex_notify,
+        "send_stopped_alert",
+        lambda *a, job_id, requester, who: sent.append(
+            ("stopped", job_id, requester, who)
+        ),
+    )
+    monkeypatch.setattr(
+        webex_notify,
+        "send_fire_outcome_alert",
+        lambda *a, job_id, requester, who, status, **k: sent.append(
+            ("fire", job_id, requester, who, status)
         ),
     )
     return sent
@@ -881,7 +1124,7 @@ def test_sweep_detects_missed_occurrence_and_alerts_once(ctx, _fake_webex):
         {"job_id": "cj-aaa", "occurrence_time": "2026-01-01T02:00:00Z"}
     ]
     assert result["errors"] == []
-    assert _fake_webex == [("cj-aaa", "2026-01-01T02:00:00Z", "alice")]
+    assert _fake_webex == [("missed", "cj-aaa", "2026-01-01T02:00:00Z", "alice", None)]
     assert audit_log.has_event(
         ctx.audit_log_path, "cj-aaa", "missed", "2026-01-01T02:00:00Z"
     )
@@ -1038,7 +1281,7 @@ def test_sweep_alerts_on_the_next_occurrence_after_being_armed_late(ctx, _fake_w
     assert result["alerted"] == [
         {"job_id": "cj-aaa", "occurrence_time": "2026-01-02T02:00:00Z"}
     ]
-    assert _fake_webex == [("cj-aaa", "2026-01-02T02:00:00Z", "alice")]
+    assert _fake_webex == [("missed", "cj-aaa", "2026-01-02T02:00:00Z", "alice", None)]
 
 
 def test_sweep_one_corrupt_job_does_not_stop_the_others(ctx, _fake_webex):

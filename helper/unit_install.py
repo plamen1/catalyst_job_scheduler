@@ -78,13 +78,12 @@ def enable_job_timer(job_id: str, *, systemctl_bin: str = "systemctl") -> None:
 
 
 def disable_job_timer(job_id: str, *, systemctl_bin: str = "systemctl") -> None:
-    """Counterpart for `stop` - NOT yet called from helper.dispatch's own
-    stop handler (M3's own known gap, see docs/ROADMAP.md): a stopped
-    job's timer unit stays enabled until this is wired in, so a already-
-    stopped job's timer can still fire once more before this runs.
-    dispatch._handle_fire's own job_status check is the backstop for
-    that race in the meantime, not a substitute for actually disabling
-    the timer.
+    """Counterpart for `stop` (now wired into `_handle_stop` - see
+    `disable_and_remove_job_timer` below). disable --now the timer -
+    never touches the `.service` unit's own running state, so an
+    in-flight fire still finishes; dispatch._handle_fire's own
+    job_status check is the backstop for the narrow race between a
+    stop landing and an occurrence already claimed just before it.
     """
     _run_systemctl(
         "disable",
@@ -92,3 +91,34 @@ def disable_job_timer(job_id: str, *, systemctl_bin: str = "systemctl") -> None:
         sched_units.timer_unit_name(job_id),
         systemctl_bin=systemctl_bin,
     )
+
+
+def remove_job_units(units_dir: Path, job_id: str) -> None:
+    """Deletes this job's timer+service unit files if present - the
+    file-I/O counterpart to write_job_units, same testable-with-
+    tmp_path shape. Missing files are not an error - stop should
+    still succeed if a unit was already removed by some earlier,
+    partially-failed attempt.
+    """
+    (units_dir / sched_units.timer_unit_name(job_id)).unlink(missing_ok=True)
+    (units_dir / sched_units.service_unit_name(job_id)).unlink(missing_ok=True)
+
+
+def disable_and_remove_job_timer(
+    units_dir: Path, job_id: str, *, systemctl_bin: str = "systemctl"
+) -> None:
+    """`stop`'s own full counterpart to `arm`'s write_job_units +
+    enable_job_timer pair (real-usage finding, tool owner, 2026-12-24:
+    "I see the job that i stopped remained as a unit... it should be
+    automatically cleaned once we stop it"). disable --now the timer,
+    delete both unit files, then daemon-reload so systemd fully
+    forgets the job - without that last reload systemd keeps reporting
+    it as loaded-but-not-found instead of simply gone. Deliberately
+    never touches a currently-running `.service` invocation (same
+    guarantee `disable_job_timer` already gives) - deleting its unit
+    file while it runs does not stop it; the process already holds
+    whatever it needs.
+    """
+    disable_job_timer(job_id, systemctl_bin=systemctl_bin)
+    remove_job_units(units_dir, job_id)
+    _run_systemctl("daemon-reload", systemctl_bin=systemctl_bin)
