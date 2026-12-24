@@ -1266,6 +1266,12 @@ The guardrails below substitute for it; none are built yet.
       [docs/findings/catalyst-center-preview-params.md](findings/catalyst-center-preview-params.md).
       Also confirms the no-`deviceId` question this bullet still has
       open above: real CLI rendered fine with none sent.
+      **Confirmed fixed on the real host 2026-12-24**: same template
+      previewed again right after `v0.1.10` deployed - rendered CLI
+      now shows all 4 params filled in
+      (`[NETAUTO:asbcolnai01 VLAN_CHANGE TMPL:TEST_VLAN_CHANGE
+      BY:netauto-svc AT:Dec 24 2026 03:11 EST]`) and
+      `validationErrors` is empty.
 - [ ] Authentication architecture — **decided 2026-12-02, decrypt
       plumbing built 2026-12-03 (M3)**: one CC-local master credential
       per Catalyst Center instance, `systemd-creds`-encrypted, decrypted
