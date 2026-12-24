@@ -1404,3 +1404,59 @@ catalyst-job-cj-d91d128bff2c.service   catalyst-job-cj-d91d128bff2c.timer     ca
 [nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ 
 
 
+[nedplame@asbcolnai01 netauto]$ netauto catalyst_job stop
+? Select environment: production
+? Stop ALL 1 active job(s)? No
+? Select job(s) to stop: done
+No jobs selected - aborting, no changes made.
+[nedplame@asbcolnai01 netauto]$ netauto catalyst_job stop
+? Select environment: production
+? Stop ALL 1 active job(s)? No
+? Select job(s) to stop: [cj-d91d128bff2c [active] - inmum-catalyst-center/1eb3d00f-ad7c-4c8a-b2d9-34914c3c28a6 - *-*-* 14:30:00 Asia/Kolkata - armed by netauto-svc - testing with the testing template (never fired yet)]
+Stop 1 job(s) (cj-d91d128bff2c) - no future occurrences will fire? [y/N]: y
+$ (cd /opt/automation/catalyst_job_scheduler && /opt/automation/catalyst_job_scheduler/bin/catalyst-job-netauto-entrypoint stop --env production --request '{"job_id": "cj-d91d128bff2c"}')
+{"job_id": "cj-d91d128bff2c", "status": "stopped", "who": "nedplame", "notify_error": "failed to post stopped alert for 'cj-d91d128bff2c' after 3 attempts"}
+[nedplame@asbcolnai01 netauto]$ netauto catalyst_job stop
+? Select environment: production
+No active jobs to stop.
+[nedplame@asbcolnai01 netauto]$ 
+
+
+[nedplame@asbcolnai01 netauto]$ netauto catalyst_job  arm --justification "testing new jobs being added"
+? Select environment: production
+? Select a Catalyst Center: inmum-catalyst-center (https://10.90.230.12/)
+WARNING: TLS verification is DISABLED for this Catalyst Center call (config/tls_policy.json 'verify': false) - see docs/adr/0008
+? Select a template: TEST_VLAN_CHANGE (Auto-Switchport-VLAN-Change)
+TemplateName:TEST_VLAN_CHANGE|TemplateID:1eb3d00f-ad7c-4c8a-b2d9-34914c3c28a6|Description:none|Tags:VLAN-CHANGE-switchY-siteX|Author:nedplame
+? Recurrence frequency: daily
+? Time (24h local time AT THE TARGET SITE, not the automation VM - 'HH:MM'): 20:00
+? Select the TARGET DEVICES' own timezone (not the automation VM's): India
+Arm template '1eb3d00f-ad7c-4c8a-b2d9-34914c3c28a6' on 'inmum-catalyst-center' to run daily at 20:00 Asia/Kolkata, indefinitely until stopped? [y/N]: N
+Aborted - no changes made.
+[nedplame@asbcolnai01 netauto]$ netauto catalyst_job  arm --justification "testing new jobs being added"
+? Select environment: production
+? Select a Catalyst Center: inmum-catalyst-center (https://10.90.230.12/)
+WARNING: TLS verification is DISABLED for this Catalyst Center call (config/tls_policy.json 'verify': false) - see docs/adr/0008
+? Select a template: TEST_VLAN_CHANGE (Auto-Switchport-VLAN-Change)
+TemplateName:TEST_VLAN_CHANGE|TemplateID:1eb3d00f-ad7c-4c8a-b2d9-34914c3c28a6|Description:none|Tags:VLAN-CHANGE-switchY-siteX|Author:nedplame
+? Recurrence frequency: daily
+? Time (24h local time AT THE TARGET SITE, not the automation VM - 'HH:MM'): 20:00
+? Select the TARGET DEVICES' own timezone (not the automation VM's): India
+Arm template '1eb3d00f-ad7c-4c8a-b2d9-34914c3c28a6' on 'inmum-catalyst-center' to run daily at 20:00 Asia/Kolkata, indefinitely until stopped? [y/N]: y
+$ (cd /opt/automation/catalyst_job_scheduler && /opt/automation/catalyst_job_scheduler/bin/catalyst-job-netauto-entrypoint arm --env production --request '{"catalyst_center": "inmum-catalyst-center", "template_id": "1eb3d00f-ad7c-4c8a-b2d9-34914c3c28a6", "recurrence": {"frequency": "daily", "time": "20:00", "timezone": "Asia/Kolkata"}, "justification": "testing new jobs being added", "requester": "netauto-svc"}')
+WARNING: TLS verification is DISABLED for this Catalyst Center call (config/tls_policy.json 'verify': false) - see docs/adr/0008
+{"job_id": "cj-1ff75998b915", "on_calendar": "*-*-* 20:00:00 Asia/Kolkata", "who": "nedplame"}
+[nedplame@asbcolnai01 netauto]$ 
+
+
+
+[nedplame@asbcolnai01 netauto]$ netauto catalyst_job  list-jobs
+? Select environment: production
+$ (cd /opt/automation/catalyst_job_scheduler && /opt/automation/catalyst_job_scheduler/bin/catalyst-job-netauto-entrypoint list-jobs --env production --request '{}')
+{"jobs": [{"job_id": "cj-1ff75998b915", "status": "active", "catalyst_center": "inmum-catalyst-center", "template_id": "1eb3d00f-ad7c-4c8a-b2d9-34914c3c28a6", "on_calendar": "*-*-* 20:00:00 Asia/Kolkata", "justification": "testing new jobs being added", "requester": "netauto-svc", "who": "nedplame", "last_deployment_id": null, "last_fired_at": null}, {"job_id": "cj-d91d128bff2c", "status": "stopped", "catalyst_center": "inmum-catalyst-center", "template_id": "1eb3d00f-ad7c-4c8a-b2d9-34914c3c28a6", "on_calendar": "*-*-* 14:30:00 Asia/Kolkata", "justification": "testing with the testing template", "requester": "netauto-svc", "who": null, "last_deployment_id": null, "last_fired_at": null}, {"job_id": "cj-db9ab0d72fb0", "status": "stopped", "catalyst_center": "inmum-catalyst-center", "template_id": "1eb3d00f-ad7c-4c8a-b2d9-34914c3c28a6", "on_calendar": "*-*-* 14:30:00 Asia/Kolkata", "justification": "testing with the testing template", "requester": "netauto-svc", "who": null, "last_deployment_id": null, "last_fired_at": null}]}
+[nedplame@asbcolnai01 netauto]$ 
+
+
+catalyst_job_scheduler: job cj-1ff75998b915 armed by nedplame - template 1eb3d00f-ad7c-4c8a-b2d9-34914c3c28a6 on inmum-catalyst-center, schedule *-*-* 20:00:00 Asia/Kolkata. Justification: testing new jobs being added
+catalyst_job_scheduler: job cj-1ff75998b915 (armed by nedplame) occurrence 2026-12-24T14:30:00Z completed (deployment 5f76dbd3-71ff-45a5-824f-c4e8b70e8067).
+catalyst_job_scheduler: job cj-1ff75998b915 stopped by nedplame - no future occurrences will fire.
