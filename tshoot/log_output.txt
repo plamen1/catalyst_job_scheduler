@@ -1271,3 +1271,34 @@ WARNING: TLS verification is DISABLED for this Catalyst Center call (config/tls_
   warnings.warn(
 {"templateId": "1eb3d00f-ad7c-4c8a-b2d9-34914c3c28a6", "cliPreview": "int gi1/0/43\ndescription \"[NETAUTO: VLAN_CHANGE TMPL: BY: AT:]\" \n", "deviceId": null, "validationErrors": [{"type": "DATA_MISSING", "message": "Mandatory param missing automation_vm"}, {"type": "DATA_MISSING", "message": "Mandatory param missing template"}, {"type": "DATA_MISSING", "message": "Mandatory param missing username"}]}
 [nedplame@asbcolnai01 netauto]$ netauto catalyst_job preivew 
+[nedplame@asbcolnai01 automation]$ ls -l
+total 20
+lrwxrwxrwx  1 root     root                67 Oct 21 10:39 AWS_Prefix_update -> /opt/automation/releases/AWS_Prefix_update/v2.0.0/AWS_Prefix_update
+drwxrwsr-x 17 root     netauto-operators 4096 Oct 21 10:29 AWS_Prefix_update-workdir
+lrwxrwxrwx  1 root     root                78 Dec 24 03:10 catalyst_job_scheduler -> /opt/automation/releases/catalyst_job_scheduler/v0.1.10/catalyst_job_scheduler
+drwxr-xr-x 17 nedplame netauto-admins    4096 Dec 23 13:57 catalyst_job_scheduler-workdir
+lrwxrwxrwx  1 root     root               107 Oct  9 10:12 Firewall_Block_Unblock_Glob_Blacklist -> /opt/automation/releases/Firewall_Block_Unblock_Glob_Blacklist/v1.2.2/Firewall_Block_Unblock_Glob_Blacklist
+drwxrwsr-x 15 root     netauto-operators 4096 Oct 12 05:53 Firewall_Block_Unblock_Glob_Blacklist-workdir
+drwxrwsr-x 12 root     netauto-operators 4096 Dec 23 13:52 netauto
+drwxrwxr-x 19 root     netauto-admins    4096 Dec 21 11:03 Netbox_Device_Discovery
+drwxrwxr-x  6 root     netauto-operators  120 Dec 17 04:28 releases
+drwxr-xr-x  4 root     root                61 Dec  9 10:49 shared
+[nedplame@asbcolnai01 automation]$ netauto catalyst_job preview
+? Select environment: production
+? Select a Catalyst Center: inmum-catalyst-center (https://10.90.230.12/)
+WARNING: TLS verification is DISABLED for this Catalyst Center call (config/tls_policy.json 'verify': false) - see docs/adr/0008
+/opt/automation/catalyst_job_scheduler/.venv/lib64/python3.9/site-packages/urllib3/connectionpool.py:1097: InsecureRequestWarning: Unverified HTTPS request is being made to host '10.90.230.12'. Adding certificate verification is strongly advised. See: https://urllib3.readthedocs.io/en/latest/advanced-usage.html#tls-warnings
+  warnings.warn(
+/opt/automation/catalyst_job_scheduler/.venv/lib64/python3.9/site-packages/urllib3/connectionpool.py:1097: InsecureRequestWarning: Unverified HTTPS request is being made to host '10.90.230.12'. Adding certificate verification is strongly advised. See: https://urllib3.readthedocs.io/en/latest/advanced-usage.html#tls-warnings
+  warnings.warn(
+? Select a template: TEST_VLAN_CHANGE (Auto-Switchport-VLAN-Change)
+$ (cd /opt/automation/catalyst_job_scheduler && /opt/automation/catalyst_job_scheduler/bin/catalyst-job-netauto-entrypoint preview --env production --request '{"catalyst_center": "inmum-catalyst-center", "template_id": "1eb3d00f-ad7c-4c8a-b2d9-34914c3c28a6"}')
+WARNING: TLS verification is DISABLED for this Catalyst Center call (config/tls_policy.json 'verify': false) - see docs/adr/0008
+/opt/automation/catalyst_job_scheduler/.venv/lib64/python3.9/site-packages/urllib3/connectionpool.py:1097: InsecureRequestWarning: Unverified HTTPS request is being made to host '10.90.230.12'. Adding certificate verification is strongly advised. See: https://urllib3.readthedocs.io/en/latest/advanced-usage.html#tls-warnings
+  warnings.warn(
+/opt/automation/catalyst_job_scheduler/.venv/lib64/python3.9/site-packages/urllib3/connectionpool.py:1097: InsecureRequestWarning: Unverified HTTPS request is being made to host '10.90.230.12'. Adding certificate verification is strongly advised. See: https://urllib3.readthedocs.io/en/latest/advanced-usage.html#tls-warnings
+  warnings.warn(
+/opt/automation/catalyst_job_scheduler/.venv/lib64/python3.9/site-packages/urllib3/connectionpool.py:1097: InsecureRequestWarning: Unverified HTTPS request is being made to host '10.90.230.12'. Adding certificate verification is strongly advised. See: https://urllib3.readthedocs.io/en/latest/advanced-usage.html#tls-warnings
+  warnings.warn(
+{"templateId": "1eb3d00f-ad7c-4c8a-b2d9-34914c3c28a6", "cliPreview": "int gi1/0/43\ndescription \"[NETAUTO:asbcolnai01 VLAN_CHANGE TMPL:TEST_VLAN_CHANGE BY:netauto-svc AT:Dec 24 2026 03:11 EST]\" \n", "deviceId": null, "validationErrors": []}
+[nedplame@asbcolnai01 automation]$ 
