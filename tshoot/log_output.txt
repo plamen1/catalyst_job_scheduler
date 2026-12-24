@@ -1302,3 +1302,37 @@ WARNING: TLS verification is DISABLED for this Catalyst Center call (config/tls_
   warnings.warn(
 {"templateId": "1eb3d00f-ad7c-4c8a-b2d9-34914c3c28a6", "cliPreview": "int gi1/0/43\ndescription \"[NETAUTO:asbcolnai01 VLAN_CHANGE TMPL:TEST_VLAN_CHANGE BY:netauto-svc AT:Dec 24 2026 03:11 EST]\" \n", "deviceId": null, "validationErrors": []}
 [nedplame@asbcolnai01 automation]$ 
+Unpacking objects: 100% (12/12), 3.87 KiB | 565.00 KiB/s, done.
+From github-work:Network-Automation-2026/netauto
+ * [new tag]         v1.5.0     -> v1.5.0
+[nedplame@asbcolnai01 netauto]$ git checkout v1.5.0 
+Previous HEAD position was 9f0b12c Merge catalyst-job-interactive-pickers
+HEAD is now at 3a3d235 Merge catalyst-job-template-summary
+[nedplame@asbcolnai01 netauto]$ 
+[nedplame@asbcolnai01 netauto]$ 
+[nedplame@asbcolnai01 netauto]$ 
+[nedplame@asbcolnai01 netauto]$ git branch
+* (HEAD detached at v1.5.0)
+  feature/aws-prefix-cli-command
+  fix/device-picker-invert-selects-all
+  master
+[nedplame@asbcolnai01 netauto]$ netauto catalyst_job preview
+? Select environment: production
+? Select a Catalyst Center: inmum-catalyst-center (https://10.90.230.12/)
+WARNING: TLS verification is DISABLED for this Catalyst Center call (config/tls_policy.json 'verify': false) - see docs/adr/0008
+/opt/automation/catalyst_job_scheduler/.venv/lib64/python3.9/site-packages/urllib3/connectionpool.py:1097: InsecureRequestWarning: Unverified HTTPS request is being made to host '10.90.230.12'. Adding certificate verification is strongly advised. See: https://urllib3.readthedocs.io/en/latest/advanced-usage.html#tls-warnings
+  warnings.warn(
+/opt/automation/catalyst_job_scheduler/.venv/lib64/python3.9/site-packages/urllib3/connectionpool.py:1097: InsecureRequestWarning: Unverified HTTPS request is being made to host '10.90.230.12'. Adding certificate verification is strongly advised. See: https://urllib3.readthedocs.io/en/latest/advanced-usage.html#tls-warnings
+  warnings.warn(
+? Select a template: TEST_VLAN_CHANGE (Auto-Switchport-VLAN-Change)
+TemplateName:TEST_VLAN_CHANGE|TemplateID:1eb3d00f-ad7c-4c8a-b2d9-34914c3c28a6|Description:none|Tags:VLAN-CHANGE-switchY-siteX|Author:nedplame
+$ (cd /opt/automation/catalyst_job_scheduler && /opt/automation/catalyst_job_scheduler/bin/catalyst-job-netauto-entrypoint preview --env production --request '{"catalyst_center": "inmum-catalyst-center", "template_id": "1eb3d00f-ad7c-4c8a-b2d9-34914c3c28a6"}')
+WARNING: TLS verification is DISABLED for this Catalyst Center call (config/tls_policy.json 'verify': false) - see docs/adr/0008
+/opt/automation/catalyst_job_scheduler/.venv/lib64/python3.9/site-packages/urllib3/connectionpool.py:1097: InsecureRequestWarning: Unverified HTTPS request is being made to host '10.90.230.12'. Adding certificate verification is strongly advised. See: https://urllib3.readthedocs.io/en/latest/advanced-usage.html#tls-warnings
+  warnings.warn(
+/opt/automation/catalyst_job_scheduler/.venv/lib64/python3.9/site-packages/urllib3/connectionpool.py:1097: InsecureRequestWarning: Unverified HTTPS request is being made to host '10.90.230.12'. Adding certificate verification is strongly advised. See: https://urllib3.readthedocs.io/en/latest/advanced-usage.html#tls-warnings
+  warnings.warn(
+/opt/automation/catalyst_job_scheduler/.venv/lib64/python3.9/site-packages/urllib3/connectionpool.py:1097: InsecureRequestWarning: Unverified HTTPS request is being made to host '10.90.230.12'. Adding certificate verification is strongly advised. See: https://urllib3.readthedocs.io/en/latest/advanced-usage.html#tls-warnings
+  warnings.warn(
+{"templateId": "1eb3d00f-ad7c-4c8a-b2d9-34914c3c28a6", "cliPreview": "int gi1/0/43\ndescription \"[NETAUTO:asbcolnai01 VLAN_CHANGE TMPL:TEST_VLAN_CHANGE BY:netauto-svc AT:Dec 24 2026 03:25 EST]\" \n", "deviceId": null, "validationErrors": []}
+[nedplame@asbcolnai01 netauto]$ 
