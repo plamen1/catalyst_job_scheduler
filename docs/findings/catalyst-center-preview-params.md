@@ -45,3 +45,17 @@ code's own comment said deviceId-less preview was "unverified against
 a real instance." It's now verified - the real response above rendered
 real CLI content with no `deviceId` sent and Catalyst Center's own
 response showing `"deviceId": null`.
+
+**Confirmed fixed on the real host, 2026-12-24**: `v0.1.10` deployed
+(`tshoot/log_output.txt`, symlink switched 03:10), then the exact same
+template (`TEST_VLAN_CHANGE` / `1eb3d00f-...`) previewed again through
+the same `netauto catalyst_job preview` picker:
+
+```
+{"templateId": "1eb3d00f-ad7c-4c8a-b2d9-34914c3c28a6", "cliPreview": "int gi1/0/43\ndescription \"[NETAUTO:asbcolnai01 VLAN_CHANGE TMPL:TEST_VLAN_CHANGE BY:netauto-svc AT:Dec 24 2026 03:11 EST]\" \n", "deviceId": null, "validationErrors": []}
+```
+
+All 4 params (`automation_vm`/`template`/`username`/`time`) are now
+populated in the rendered CLI comment and `validationErrors` is empty.
+Same host, same template, run minutes apart - the only variable that
+changed was the `v0.1.10` deploy.
