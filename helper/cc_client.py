@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Protocol
 
 import requests
+import urllib3
 
 from helper import tls_policy, vault_credential
 from helper.cc_registry import CatalystCenterInstance
@@ -181,6 +182,16 @@ def _verify_param(policy: tls_policy.TlsPolicy) -> Any:
     requirement for this deliberately temporary state. On stderr, not
     stdout - `cli.py` prints the verb's own JSON result on stdout, and
     that must stay the only thing on it.
+
+    Also silences `urllib3`'s own `InsecureRequestWarning` - real-usage
+    finding (2026-12-24): a single `preview`/`arm` call makes 2-3 HTTP
+    requests (auth, template lookup, the verb's own call), and urllib3
+    raises that warning again on every one of them, burying the one
+    custom line above (and netauto's own template-summary line printed
+    around it) under a wall of identical noise. `disable_warnings` is
+    process-wide and safe here specifically because this function's own
+    print already satisfies the "loudly flagged" requirement every time
+    it runs - urllib3's copy carries no information ours doesn't.
     """
     if not policy.verify:
         print(
@@ -188,6 +199,7 @@ def _verify_param(policy: tls_policy.TlsPolicy) -> Any:
             "call (config/tls_policy.json 'verify': false) - see docs/adr/0008",
             file=sys.stderr,
         )
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
         return False
     return policy.ca_bundle
 
