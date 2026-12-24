@@ -190,7 +190,19 @@ merged with tests and this file updated:
       time verbs; gnoc-service → `fire` only) is written or installed
       yet - M7's job. The real `systemd-creds`/`systemctl` calls are
       unverified against a real host, same bucket as M1's open
-      questions. 48 new tests (148 total, up from 100). `black`/`mypy`/
+      questions.
+      **2026-12-24 real-host finding: `arm` was genuinely broken, not
+      just unverified.** Tool owner directly: "tested arm which
+      apparently work but did not execute against the target device."
+      `systemctl status` on a freshly-armed job's own `.timer` unit
+      showed `disabled`/`Trigger: n/a` - `_handle_arm` called
+      `unit_install.write_job_units` but never
+      `unit_install.enable_job_timer` (which already existed, and
+      already does `daemon-reload` + `enable --now`) - writing the unit
+      files alone never makes systemd act on them. Fixed same day - see
+      [docs/findings/arm-never-enabled-the-timer.md](findings/arm-never-enabled-the-timer.md).
+      The `stop`/`disable_job_timer` gap above is still open, not fixed
+      in this same pass. 48 new tests (148 total, up from 100). `black`/`mypy`/
       `bandit` clean (first subprocess usage in this repo - two `#
       nosec` lines, justified inline: fixed argument lists, no
       `shell=True`, args built only from this tool's own validated

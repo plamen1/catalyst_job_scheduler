@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from helper import netbox_registry, vault_credential, webex_notify
+from helper import netbox_registry, unit_install, vault_credential, webex_notify
 from helper.cc_client import CatalystCenterAuthRejected
 from helper.cc_registry import CatalystCenterInstance
 from helper.dispatch import (
@@ -159,6 +159,27 @@ def test_arm_persists_job_and_writes_units(ctx):
     assert (ctx.units_dir / f"catalyst-job-{job_id}.timer").is_file()
     assert (ctx.units_dir / f"catalyst-job-{job_id}.service").is_file()
     assert audit_log.has_event(ctx.audit_log_path, job_id, "armed")
+
+
+def test_arm_enables_the_job_timer(ctx, _fake_enable_job_timer):
+    # Real-usage-caught gap (2026-12-24, tool owner directly: "tested
+    # arm which apparently work but did not execute against the target
+    # device"): writing the unit files alone never made systemd act on
+    # them - confirmed on the real host via `systemctl status` showing
+    # a freshly-armed job's own timer `disabled`/`Trigger: n/a`.
+    # unit_install.enable_job_timer already existed for exactly this;
+    # nothing ever called it.
+    result = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    assert _fake_enable_job_timer == [result["job_id"]]
+
+
+def test_arm_wraps_systemctl_failure_as_helper_error(ctx, monkeypatch):
+    def fail(job_id):
+        raise unit_install.SystemctlError("'systemctl' not found on PATH")
+
+    monkeypatch.setattr(unit_install, "enable_job_timer", fail)
+    with pytest.raises(HelperError, match="could not enable the timer"):
+        dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
 
 
 def test_arm_stamps_requester_from_sudo_user_not_payload(ctx):
@@ -837,6 +858,23 @@ def _create_job(ctx, job_id, *, armed_at="2025-12-01T00:00:00Z", **overrides):
         timestamp=armed_at,
     )
     return request
+
+
+@pytest.fixture(autouse=True)
+def _fake_enable_job_timer(monkeypatch):
+    """`_handle_arm` now calls `unit_install.enable_job_timer` for real
+    (2026-12-24 fix - see test_arm_enables_the_job_timer below) - a
+    real `systemctl` subprocess call this dev machine (and CI) has no
+    systemd to run at all. Faked out globally, same shape as
+    `_fake_webex` below; tests that care about the call itself override
+    this via their own monkeypatch.setattr(unit_install, ...) call,
+    same pattern _fake_webex's own callers use for `sent`.
+    """
+    calls = []
+    monkeypatch.setattr(
+        unit_install, "enable_job_timer", lambda job_id: calls.append(job_id)
+    )
+    return calls
 
 
 @pytest.fixture(autouse=True)

@@ -294,6 +294,20 @@ def _handle_arm(
     )  # local import - keeps dispatch importable with no systemctl on PATH
 
     unit_install.write_job_units(ctx.units_dir, job_id, on_calendar, ctx.helper_path)
+    # Real-usage-caught gap (2026-12-24, tool owner directly: "tested
+    # arm which apparently work but did not execute against the target
+    # device"): writing the unit files alone does not make systemd act
+    # on them - `enable_job_timer` (daemon-reload, then `enable --now`)
+    # already existed for exactly this, but nothing ever called it, so
+    # every armed job's timer sat on disk `disabled`/`Trigger: n/a`
+    # forever (confirmed on the real host: `systemctl status` on a
+    # freshly-armed job's own `.timer` unit).
+    try:
+        unit_install.enable_job_timer(job_id)
+    except unit_install.SystemctlError as exc:
+        raise HelperError(
+            f"arm succeeded but could not enable the timer: {exc}"
+        ) from exc
     return {"job_id": job_id, "on_calendar": on_calendar}
 
 
