@@ -47,6 +47,7 @@ from helper.webex_notify import WebexNotifyError
 ALLOWED_VERBS = (
     "list-catalyst-centers",
     "list-templates",
+    "list-jobs",
     "preview",
     "arm",
     "stop",
@@ -469,6 +470,16 @@ def _handle_fire(
         job_id=job_id,
         requester=request.requester,
         occurrence_time=occurrence_key,
+        # Real-usage-caught gap (2026-12-24): the `failed` write above
+        # already carries this top-level, our-own-normalized key - this
+        # one didn't, leaving `deployment_id` only reachable by digging
+        # into `result`'s own raw, camelCase `deploymentId` field.
+        # `list-jobs` (helper/dispatch.py's own `_handle_list_jobs`) is
+        # the real reason this needs to be consistent: it surfaces each
+        # job's own last deployment_id so an operator can actually run
+        # `status --job-id ... --deployment-id ...` without reading the
+        # raw audit log file by hand.
+        deployment_id=result["deployment_id"],
         result=final_status,
     )
     return {"job_id": job_id, "status": "completed", "result": final_status}
@@ -498,6 +509,56 @@ def _handle_list_templates(
         "list-templates", ctx.cc_client.list_templates, instance
     )
     return {"templates": templates}
+
+
+def _handle_list_jobs(
+    args: Dict[str, Any], *, sudo_user: str, ctx: HelperContext, now: Optional[datetime]
+) -> Dict[str, Any]:
+    """Enumerate every job this tool knows about - a pure local read of
+    `jobs_dir`/`audit_log_path` (`store.load_all_job_ids`/`job_status`
+    already existed; this is their first CLI-facing consumer), never a
+    live Catalyst Center call, same tier as `list-catalyst-centers`.
+
+    `last_deployment_id`/`last_fired_at` are this job's own most recent
+    `completed`/`failed` audit event - real-usage-caught gap (2026-12-24,
+    tool owner directly: "the status flags requires job-id and
+    deployment-id .. where do we get deployment-id?"): there was
+    previously no way to discover one short of reading the raw audit
+    log file by hand. `None` until this job has actually fired at least
+    once - `status` has nothing to poll yet for a job that's only ever
+    been `armed`.
+    """
+    jobs = []
+    for job_id in store.load_all_job_ids(ctx.jobs_dir):
+        request = store.load_job(ctx.jobs_dir, job_id)
+        if request is None:
+            continue  # raced with a delete between list() and load() - skip, not fatal
+        last_deployment_id: Optional[str] = None
+        last_fired_at: Optional[str] = None
+        for event in audit_log.events_for_job(ctx.audit_log_path, job_id):
+            if event.get("action") not in (
+                audit_log.ACTION_COMPLETED,
+                audit_log.ACTION_FAILED,
+            ):
+                continue
+            deployment_id = event.get("deployment_id")
+            if deployment_id:
+                last_deployment_id = deployment_id
+                last_fired_at = event.get("timestamp")
+        jobs.append(
+            {
+                "job_id": job_id,
+                "status": store.job_status(ctx.audit_log_path, job_id),
+                "catalyst_center": request.catalyst_center,
+                "template_id": request.template_id,
+                "on_calendar": sched_calendar.render_on_calendar(request.recurrence),
+                "justification": request.justification,
+                "requester": request.requester,
+                "last_deployment_id": last_deployment_id,
+                "last_fired_at": last_fired_at,
+            }
+        )
+    return {"jobs": jobs}
 
 
 def _handle_preview(
@@ -759,6 +820,7 @@ _HANDLERS = {
     "fire": _handle_fire,
     "list-catalyst-centers": _handle_list_catalyst_centers,
     "list-templates": _handle_list_templates,
+    "list-jobs": _handle_list_jobs,
     "preview": _handle_preview,
     "refresh-registry": _handle_refresh_registry,
     "sweep": _handle_sweep,

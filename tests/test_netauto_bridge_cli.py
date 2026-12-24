@@ -38,6 +38,12 @@ def test_build_command_for_list_catalyst_centers_runs_directly():
     assert cmd == ["/opt/x/bin/h", "list-catalyst-centers"]
 
 
+def test_build_command_for_list_jobs_runs_directly():
+    argv = ["list-jobs", "--env", "production", "--request", "{}"]
+    cmd = cli.build_command(argv, helper_path="/opt/x/bin/h")
+    assert cmd == ["/opt/x/bin/h", "list-jobs"]
+
+
 def test_build_command_for_preview_runs_directly():
     argv = [
         "preview",
