@@ -28,6 +28,8 @@ module's eventual installed location (M7's job).
 
 from __future__ import annotations
 
+import getpass
+import os
 import subprocess  # nosec
 import sys
 from typing import List
@@ -47,6 +49,29 @@ DEFAULT_SUDO_BIN = "sudo"
 # forwards runs the helper directly, as netauto-svc.
 _ROOT_MEDIATED_VERBS = ("arm", "stop")
 
+# docs/adr/0018 - the verbs that need the real human's own identity
+# attached (`who`), captured HERE because this is the one point in the
+# whole chain where it's both still available AND ships inside this
+# repo's own tag-pinned release (no netauto-side version-skew risk;
+# see docs/adr/0018's own rationale). Same set as _ROOT_MEDIATED_VERBS
+# today, kept separate since the two lists exist for unrelated reasons
+# and aren't guaranteed to stay identical forever.
+_WHO_CAPTURED_VERBS = ("arm", "stop")
+
+
+def _capture_who() -> str:
+    """The real human who invoked `netauto`, recovered from $SUDO_USER -
+    set by the FIRST, human->netauto-svc sudo hop (netauto's own
+    `netauto-launcher.sh` explicitly re-exports it so it survives into
+    this process's environment) and still present here, before the
+    SECOND hop this module performs below (netauto-svc->root) strips
+    it (that hop's own sudoers grant carries no SETENV, deliberately -
+    see deploy/sudoers.d/netauto-svc). Falls back to the OS user for a
+    raw, non-sudo invocation (local dev/testing) - same fallback shape
+    automation-design doc 14 §14.5's own `actual_who` fact uses.
+    """
+    return os.environ.get("SUDO_USER") or getpass.getuser()
+
 
 def build_command(
     argv: List[str],
@@ -54,11 +79,15 @@ def build_command(
     helper_path: str = DEFAULT_HELPER_PATH,
     sudo_bin: str = DEFAULT_SUDO_BIN,
 ) -> List[str]:
-    """Pure - the actual command this process runs, with or without
-    `sudo` depending on the verb. Separated from main() so it's
-    testable without a real subprocess.
+    """Pure reshaping, plus one environment read (docs/adr/0018) for the
+    two verbs that need it - the actual command this process runs,
+    with or without `sudo` depending on the verb. Separated from
+    main() so it's testable without a real subprocess.
     """
     action, _env_name, request = parse_netauto_argv(argv)
+    if action in _WHO_CAPTURED_VERBS:
+        request = dict(request)
+        request["who"] = _capture_who()
     helper_args = translate_to_helper_args(action, request)
     if action in _ROOT_MEDIATED_VERBS:
         return [sudo_bin, helper_path, *helper_args]

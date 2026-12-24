@@ -8,3 +8,22 @@
 # get. The bot TOKEN is the only actually-secret half of this and
 # stays vault-encrypted, in authentication/webex_notify.yml.
 webex_room_id: Y2lzY29zcGFyazovL3VzL1JPT00vMzVjMzA1ZDAtOGIzZi0xMWYxLTkyZjItMWRhOTZlMTgwZGQw
+
+# docs/adr/0018 - which audit actions get a Webex message, same plain/
+# non-secret treatment as webex_room_id above. Also read by helper/
+# webex_notify.py's own load_notify_actions (absent key entirely falls
+# back to this exact list, DEFAULT_NOTIFY_ACTIONS). Go-live phase: the
+# tool owner wants broad visibility while this tool is new (2026-12-24:
+# "arm/fire/stop/expire/miss... At later point we could shrink... to
+# only MISSED/ARM/STOP") - shrink this list later by editing it in
+# place, no code change needed. `expired` isn't listed: there is no
+# expiry-detection mechanism at all yet (deferred, its own task).
+notify_actions:
+  - armed
+  - stopped
+  - completed
+  - failed
+  - credential_invalid
+  - configuration_error
+  - rejected
+  - missed

@@ -55,6 +55,7 @@ def create_job(
         catalyst_center=request.catalyst_center,
         template_id=request.template_id,
         justification=request.justification,
+        who=request.who,
     )
 
 

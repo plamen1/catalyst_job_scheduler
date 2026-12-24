@@ -52,7 +52,8 @@ from helper import cc_client as cc_client_module
 from helper.cc_client import RequestsCatalystCenterClient
 from helper.dispatch import HelperContext, HelperError, dispatch
 
-_POSITIONAL_JOB_ID_VERBS = ("fire", "stop")
+_POSITIONAL_JOB_ID_VERBS = ("fire",)
+_STOP_VERB = "stop"
 _NO_ARGS_VERBS = ("list-catalyst-centers", "list-jobs", "refresh-registry", "sweep")
 _STATUS_VERB = "status"
 
@@ -70,6 +71,18 @@ def parse_argv(argv: List[str]) -> Tuple[str, Dict[str, Any]]:
         if len(rest) != 1:
             raise UsageError(f"usage: <helper> {verb} <job_id>")
         return verb, {"job_id": rest[0]}
+
+    if verb == _STOP_VERB:
+        # docs/adr/0018 - `who` is a second, OPTIONAL positional (never
+        # required - fire's own shape above stays untouched; fire has
+        # no caller-supplied `who` of its own at all, it inherits the
+        # job's own arm-time attribution from storage instead).
+        if len(rest) not in (1, 2):
+            raise UsageError(f"usage: <helper> {verb} <job_id> [who]")
+        payload: Dict[str, Any] = {"job_id": rest[0]}
+        if len(rest) == 2:
+            payload["who"] = rest[1]
+        return verb, payload
 
     if verb == _STATUS_VERB:
         if len(rest) != 2:

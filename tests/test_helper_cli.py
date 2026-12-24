@@ -15,6 +15,25 @@ def test_stop_parses_job_id_positionally():
     assert parse_argv(["stop", "cj-abc123"]) == ("stop", {"job_id": "cj-abc123"})
 
 
+def test_stop_parses_optional_who_positionally():
+    # docs/adr/0018 - who issued THIS stop, forwarded as an optional
+    # second positional so an old single-arg caller still works.
+    assert parse_argv(["stop", "cj-abc123", "nedplame"]) == (
+        "stop",
+        {"job_id": "cj-abc123", "who": "nedplame"},
+    )
+
+
+def test_stop_rejects_too_many_args():
+    with pytest.raises(UsageError, match="usage: <helper> stop"):
+        parse_argv(["stop", "cj-abc123", "nedplame", "extra"])
+
+
+def test_stop_rejects_missing_job_id():
+    with pytest.raises(UsageError, match="usage: <helper> stop"):
+        parse_argv(["stop"])
+
+
 def test_fire_rejects_missing_job_id():
     with pytest.raises(UsageError, match="usage: <helper> fire"):
         parse_argv(["fire"])

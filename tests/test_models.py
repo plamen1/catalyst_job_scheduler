@@ -74,6 +74,33 @@ def test_justification_rejects_jinja_markers(marker):
         _job(justification=f"legit reason {marker} lookup('file','/etc/passwd') }}")
 
 
+# --- who (docs/adr/0018) --------------------------------------------------
+
+
+def test_who_defaults_to_none():
+    # Optional so a job armed before this field existed still loads.
+    assert _job().who is None
+
+
+def test_who_accepts_a_bare_username():
+    assert _job(who="nedplame").who == "nedplame"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "has spaces",
+        "has\nnewline",
+        "has\ttab",
+        "markdown`backtick",
+        "{{ lookup('file','/etc/passwd') }}",
+    ],
+)
+def test_who_rejects_unsafe_values(value):
+    with pytest.raises(ValidationError, match="who must be a bare username"):
+        _job(who=value)
+
+
 # --- extra="forbid" guards against stale/removed fields -------------------
 
 
