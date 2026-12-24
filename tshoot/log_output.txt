@@ -1374,3 +1374,33 @@ Stop job 'cj-db9ab0d72fb1' - no future occurrences will fire? [y/N]: y
 $ (cd /opt/automation/catalyst_job_scheduler && /opt/automation/catalyst_job_scheduler/bin/catalyst-job-netauto-entrypoint stop --env production --request '{"job_id": "cj-db9ab0d72fb1"}')
 error: no such job: 'cj-db9ab0d72fb1'
 [nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ 
+TemplateName:TEST_VLAN_CHANGE|TemplateID:1eb3d00f-ad7c-4c8a-b2d9-34914c3c28a6|Description:none|Tags:VLAN-CHANGE-switchY-siteX|Author:nedplame
+? Recurrence frequency: daily
+? Time (24h local time AT THE TARGET SITE, not the automation VM - 'HH:MM'): 14:30
+? Select the TARGET DEVICES' own timezone (not the automation VM's): India
+Arm template '1eb3d00f-ad7c-4c8a-b2d9-34914c3c28a6' on 'inmum-catalyst-center' to run daily at 14:30 Asia/Kolkata, indefinitely until stopped? [y/N]: y
+$ (cd /opt/automation/catalyst_job_scheduler && /opt/automation/catalyst_job_scheduler/bin/catalyst-job-netauto-entrypoint arm --env production --request '{"catalyst_center": "inmum-catalyst-center", "template_id": "1eb3d00f-ad7c-4c8a-b2d9-34914c3c28a6", "recurrence": {"frequency": "daily", "time": "14:30", "timezone": "Asia/Kolkata"}, "justification": "testing with the testing template", "requester": "netauto-svc"}')
+WARNING: TLS verification is DISABLED for this Catalyst Center call (config/tls_policy.json 'verify': false) - see docs/adr/0008
+/opt/automation/catalyst_job_scheduler/.venv/lib64/python3.9/site-packages/urllib3/connectionpool.py:1097: InsecureRequestWarning: Unverified HTTPS request is being made to host '10.90.230.12'. Adding certificate verification is strongly advised. See: https://urllib3.readthedocs.io/en/latest/advanced-usage.html#tls-warnings
+  warnings.warn(
+/opt/automation/catalyst_job_scheduler/.venv/lib64/python3.9/site-packages/urllib3/connectionpool.py:1097: InsecureRequestWarning: Unverified HTTPS request is being made to host '10.90.230.12'. Adding certificate verification is strongly advised. See: https://urllib3.readthedocs.io/en/latest/advanced-usage.html#tls-warnings
+  warnings.warn(
+/opt/automation/catalyst_job_scheduler/.venv/lib64/python3.9/site-packages/urllib3/connectionpool.py:1097: InsecureRequestWarning: Unverified HTTPS request is being made to host '10.90.230.12'. Adding certificate verification is strongly advised. See: https://urllib3.readthedocs.io/en/latest/advanced-usage.html#tls-warnings
+  warnings.warn(
+{"job_id": "cj-d91d128bff2c", "on_calendar": "*-*-* 14:30:00 Asia/Kolkata"}
+
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo systemctl status catalyst-job-
+catalyst-job-cj-d91d128bff2c.service   catalyst-job-cj-d91d128bff2c.timer     catalyst-job-cj-db9ab0d72fb0.service   catalyst-job-cj-db9ab0d72fb0.timer     catalyst-job-registry-refresh.service  catalyst-job-registry-refresh.timer
+
+○ catalyst-job-cj-d91d128bff2c.service - catalyst_job_scheduler fire cj-d91d128bff2c
+     Loaded: loaded (/etc/systemd/system/catalyst-job-cj-d91d128bff2c.service; static)
+     Active: inactive (dead)
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ sudo systemctl status catalyst-job-cj-d91d128bff2c.timer 
+○ catalyst-job-cj-d91d128bff2c.timer - catalyst_job_scheduler recurring job cj-d91d128bff2c
+     Loaded: loaded (/etc/systemd/system/catalyst-job-cj-d91d128bff2c.timer; disabled; preset: disabled)
+     Active: inactive (dead)
+    Trigger: n/a
+   Triggers: ● catalyst-job-cj-d91d128bff2c.service
+[nedplame@asbcolnai01 catalyst_job_scheduler-workdir]$ 
+
+
