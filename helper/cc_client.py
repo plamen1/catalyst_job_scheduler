@@ -32,7 +32,7 @@ import socket
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Protocol
+from typing import Any, Dict, List, NamedTuple, Protocol
 
 import requests
 import urllib3
@@ -142,6 +142,21 @@ class TargetResolutionRejected(CatalystCenterError):
         self.guard = guard
 
 
+class ResolvedTarget(NamedTuple):
+    """`resolve_target_device`'s own return shape (automation-design
+    doc 17/ADR-0007, 2026-12-24) - carries the template's own human
+    `name` alongside the resolved `device`, both read off the exact same
+    template-detail GET this method already makes, rather than a second
+    API call just to get the name. Previously this method returned the
+    bare device dict and the name was never fetched at all by any
+    caller of this method (only `deploy()`'s own, separate
+    `_resolve_template_params()` call fetched it, for CLI rendering, not
+    for display)."""
+
+    device: Dict[str, Any]
+    template_name: str
+
+
 class CatalystCenterClient(Protocol):
     """Every live Catalyst Center call this tool ever makes, and no
     others - docs/adr/0006 Decision item 5's fixed verb allowlist,
@@ -163,7 +178,7 @@ class CatalystCenterClient(Protocol):
 
     def resolve_target_device(
         self, instance: CatalystCenterInstance, template_id: str
-    ) -> Dict[str, Any]: ...
+    ) -> ResolvedTarget: ...
 
     def deploy(
         self, instance: CatalystCenterInstance, template_id: str
@@ -378,12 +393,16 @@ class RequestsCatalystCenterClient:
 
     def resolve_target_device(
         self, instance: CatalystCenterInstance, template_id: str
-    ) -> Dict[str, Any]:
+    ) -> ResolvedTarget:
         """docs/adr/0011 - the one, hardcoded-to-exactly-one target
         device for `template_id`: its tag's own online membership.
         Used by `arm` (to reject a misconfigured template immediately,
         before a job is ever created) and by `deploy` (to get the real
         device to push to) - same method, same rules, both times.
+
+        Also returns the template's own human `name` (automation-design
+        doc 17/ADR-0007) - read off this same template-detail response,
+        never a second API call just for display.
         """
         session = self._authenticated_session(instance)
         template = self._request(
@@ -391,6 +410,11 @@ class RequestsCatalystCenterClient:
             "GET",
             instance.base_url.rstrip("/") + f"{TEMPLATE_DETAIL_PATH}/{template_id}",
         )
+        # Falls back to the raw id only if a real template somehow has
+        # no "name" field - same fallback _resolve_template_params()
+        # already uses, confirmed present on every real template seen
+        # so far (tshoot/log_output.txt).
+        template_name = template.get("name", template_id)
         tags = template.get("tags") or []
         if not tags:
             raise TargetResolutionRejected(
@@ -433,7 +457,7 @@ class RequestsCatalystCenterClient:
                 "(hardcoded, docs/adr/0011 - v1's intent is one device per "
                 "template)",
             )
-        return online[0]
+        return ResolvedTarget(device=online[0], template_name=template_name)
 
     def deploy(
         self, instance: CatalystCenterInstance, template_id: str
@@ -451,11 +475,16 @@ class RequestsCatalystCenterClient:
         the fire-time flow and an operator's own manual `status` verb
         call through - no duplicated polling logic in two places.
         """
-        device = self.resolve_target_device(instance, template_id)
+        target = self.resolve_target_device(instance, template_id)
 
         session = self._authenticated_session(instance)
         params = self._resolve_template_params(session, instance, template_id)
-        template_name = params["template"]
+        # Reuses resolve_target_device()'s own already-fetched name
+        # (same template-detail GET) rather than params["template"] -
+        # both come from the identical "name" field today, but this is
+        # the one ResolvedTarget.template_name actually exists to avoid
+        # re-deriving from a second response.
+        template_name = target.template_name
 
         body = {
             "forcePushTemplate": True,
@@ -463,7 +492,7 @@ class RequestsCatalystCenterClient:
             "templateId": template_id,
             "targetInfo": [
                 {
-                    "id": device["instanceUuid"],
+                    "id": target.device["instanceUuid"],
                     "type": "MANAGED_DEVICE_UUID",
                     "params": params,
                 }
@@ -481,7 +510,7 @@ class RequestsCatalystCenterClient:
         return {
             "deployment_id": _extract_deployment_id(raw_deployment_id),
             "template_name": template_name,
-            "device_id": device["instanceUuid"],
+            "device_id": target.device["instanceUuid"],
         }
 
     def status(

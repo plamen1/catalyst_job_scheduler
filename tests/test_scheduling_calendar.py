@@ -4,6 +4,7 @@ import pytest
 
 from schema.models import Recurrence, RecurrenceFrequency
 from scheduling.calendar import (
+    describe_recurrence,
     expected_occurrences,
     next_occurrence,
     occurrence_key,
@@ -60,6 +61,28 @@ def test_render_monthly_zero_pads_day():
 def test_render_includes_non_utc_timezone_suffix():
     rec = _daily(timezone="America/New_York")
     assert render_on_calendar(rec) == "*-*-* 02:00:00 America/New_York"
+
+
+# --- describe_recurrence (automation-design doc 17/ADR-0007) --------------
+
+
+def test_describe_daily():
+    assert describe_recurrence(_daily()) == "daily at 02:00 UTC"
+
+
+def test_describe_weekly_sorts_weekdays_into_week_order():
+    rec = _weekly(weekdays=["fri", "mon", "wed"])
+    assert describe_recurrence(rec) == "weekly on Mon, Wed, Fri at 09:30 UTC"
+
+
+def test_describe_monthly():
+    rec = _monthly(day_of_month=5)
+    assert describe_recurrence(rec) == "monthly on day 5 at 23:00 UTC"
+
+
+def test_describe_includes_non_utc_timezone():
+    rec = _daily(timezone="America/New_York")
+    assert describe_recurrence(rec) == "daily at 02:00 America/New_York"
 
 
 # --- expected_occurrences --------------------------------------------------

@@ -39,6 +39,19 @@ def test_fire_rejects_missing_job_id():
         parse_argv(["fire"])
 
 
+def test_list_jobs_with_no_args_defaults_to_active_only():
+    assert parse_argv(["list-jobs"]) == ("list-jobs", {})
+
+
+def test_list_jobs_accepts_all_flag():
+    assert parse_argv(["list-jobs", "--all"]) == ("list-jobs", {"all": True})
+
+
+def test_list_jobs_rejects_unknown_args():
+    with pytest.raises(UsageError, match="usage: <helper> list-jobs"):
+        parse_argv(["list-jobs", "--bogus"])
+
+
 def test_fire_rejects_extra_args():
     with pytest.raises(UsageError, match="usage: <helper> fire"):
         parse_argv(["fire", "cj-abc123", "extra"])

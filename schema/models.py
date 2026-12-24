@@ -266,6 +266,29 @@ class JobRequest(BaseModel):
             "existed) still loads."
         ),
     )
+    resolved_device: Optional[str] = Field(
+        None,
+        description=(
+            "The target device `arm` resolved via the template's own "
+            "tag (docs/adr/0011), captured at arm time rather than "
+            "discarded - automation-design doc 17/ADR-0007. Display-"
+            "only (never read back to decide WHICH device to fire "
+            "against - that's always re-resolved live at fire time); "
+            "optional so an old stored job (armed before this field "
+            "existed) still loads."
+        ),
+    )
+    template_name: Optional[str] = Field(
+        None,
+        description=(
+            "The template's own human-readable name, read off the same "
+            "template-detail lookup `arm` already makes to resolve the "
+            "target device (docs/adr/0011) - automation-design doc "
+            "17/ADR-0007, so messages show a name alongside the opaque "
+            "`template_id`. Optional so an old stored job (armed before "
+            "this field existed) still loads."
+        ),
+    )
 
     @field_validator("justification")
     @classmethod

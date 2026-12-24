@@ -181,7 +181,7 @@ def test_send_missed_job_alert_falls_back_to_requester_when_who_is_none(monkeypa
     assert "netauto-svc" in calls[0]["markdown"]
 
 
-def test_send_armed_alert_includes_who_and_template(monkeypatch):
+def test_send_armed_alert_includes_who_template_name_device_and_schedule(monkeypatch):
     calls = []
     monkeypatch.setattr(
         webex_notify.requests,
@@ -196,13 +196,47 @@ def test_send_armed_alert_includes_who_and_template(monkeypatch):
         who="nedplame",
         catalyst_center="dc-east",
         template_id="vlan-prune-v3",
-        on_calendar="*-*-* 02:00:00 UTC",
+        template_name="VLAN Prune v3",
+        resolved_device="sw1",
+        schedule="daily at 02:00 UTC",
         justification="nightly prune",
     )
     assert len(calls) == 1
     body = calls[0]["markdown"]
-    for expected in ("cj-aaa", "nedplame", "vlan-prune-v3", "dc-east", "nightly prune"):
+    for expected in (
+        "cj-aaa",
+        "nedplame",
+        "vlan-prune-v3",
+        "VLAN Prune v3",
+        "sw1",
+        "dc-east",
+        "daily at 02:00 UTC",
+        "nightly prune",
+    ):
         assert expected in body
+
+
+def test_send_armed_alert_falls_back_to_bare_template_id_without_a_name(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        webex_notify.requests,
+        "post",
+        lambda url, *, headers, json, timeout: calls.append(json) or _FakeResponse(200),
+    )
+    webex_notify.send_armed_alert(
+        "fake-token",
+        "fake-room",
+        job_id="cj-aaa",
+        requester="netauto-svc",
+        who=None,
+        catalyst_center="dc-east",
+        template_id="vlan-prune-v3",
+        template_name=None,
+        resolved_device=None,
+        schedule="daily at 02:00 UTC",
+        justification="nightly prune",
+    )
+    assert "vlan-prune-v3" in calls[0]["markdown"]
 
 
 def test_send_stopped_alert_uses_stop_times_own_who(monkeypatch):
@@ -216,6 +250,28 @@ def test_send_stopped_alert_uses_stop_times_own_who(monkeypatch):
         "fake-token", "fake-room", job_id="cj-aaa", requester="alice", who="bob"
     )
     assert "bob" in calls[0]["markdown"]
+
+
+def test_send_stopped_alert_includes_template_and_device_when_known(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        webex_notify.requests,
+        "post",
+        lambda url, *, headers, json, timeout: calls.append(json) or _FakeResponse(200),
+    )
+    webex_notify.send_stopped_alert(
+        "fake-token",
+        "fake-room",
+        job_id="cj-aaa",
+        requester="alice",
+        who="bob",
+        template_id="vlan-prune-v3",
+        template_name="VLAN Prune v3",
+        resolved_device="sw1",
+    )
+    body = calls[0]["markdown"]
+    assert "VLAN Prune v3" in body
+    assert "sw1" in body
 
 
 def test_send_fire_outcome_alert_completed_includes_deployment_id(monkeypatch):
@@ -256,5 +312,50 @@ def test_send_fire_outcome_alert_failure_includes_detail(monkeypatch):
         occurrence_time="2026-01-01T02:00:00Z",
         detail="401 unauthorized",
     )
-    assert "credential_invalid" in calls[0]["markdown"]
+    assert "CREDENTIAL_INVALID" in calls[0]["markdown"]
     assert "401 unauthorized" in calls[0]["markdown"]
+
+
+def test_send_fire_outcome_alert_includes_template_name_and_device(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        webex_notify.requests,
+        "post",
+        lambda url, *, headers, json, timeout: calls.append(json) or _FakeResponse(200),
+    )
+    webex_notify.send_fire_outcome_alert(
+        "fake-token",
+        "fake-room",
+        job_id="cj-aaa",
+        requester="alice",
+        who=None,
+        status="completed",
+        occurrence_time="2026-01-01T02:00:00Z",
+        deployment_id="dep-1",
+        template_id="vlan-prune-v3",
+        template_name="VLAN Prune v3",
+        resolved_device="sw1",
+    )
+    body = calls[0]["markdown"]
+    assert "VLAN Prune v3" in body
+    assert "sw1" in body
+    assert "COMPLETED" in body
+
+
+def test_send_missed_job_alert_includes_template_name_when_known(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        webex_notify.requests,
+        "post",
+        lambda url, *, headers, json, timeout: calls.append(json) or _FakeResponse(200),
+    )
+    webex_notify.send_missed_job_alert(
+        "fake-token",
+        "fake-room",
+        job_id="cj-aaa",
+        occurrence_time="2026-01-01T02:00:00Z",
+        requester="alice",
+        template_id="vlan-prune-v3",
+        template_name="VLAN Prune v3",
+    )
+    assert "VLAN Prune v3" in calls[0]["markdown"]

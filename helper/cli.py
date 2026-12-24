@@ -54,7 +54,8 @@ from helper.dispatch import HelperContext, HelperError, dispatch
 
 _POSITIONAL_JOB_ID_VERBS = ("fire",)
 _STOP_VERB = "stop"
-_NO_ARGS_VERBS = ("list-catalyst-centers", "list-jobs", "refresh-registry", "sweep")
+_LIST_JOBS_VERB = "list-jobs"
+_NO_ARGS_VERBS = ("list-catalyst-centers", "refresh-registry", "sweep")
 _STATUS_VERB = "status"
 
 
@@ -83,6 +84,15 @@ def parse_argv(argv: List[str]) -> Tuple[str, Dict[str, Any]]:
         if len(rest) == 2:
             payload["who"] = rest[1]
         return verb, payload
+
+    if verb == _LIST_JOBS_VERB:
+        # automation-design doc 17/ADR-0007 - active-only by default;
+        # `--all` (the only flag this verb accepts) also shows stopped/
+        # expired jobs. Full history still lives in audit_log.jsonl
+        # regardless of this flag.
+        if rest not in ([], ["--all"]):
+            raise UsageError(f"usage: <helper> {verb} [--all]")
+        return verb, {"all": True} if rest else {}
 
     if verb == _STATUS_VERB:
         if len(rest) != 2:

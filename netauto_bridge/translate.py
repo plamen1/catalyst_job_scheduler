@@ -19,7 +19,7 @@ _POSITIONAL_KEYS: Dict[str, Tuple[str, ...]] = {
     "fire": ("job_id",),
     "status": ("job_id", "deployment_id"),
 }
-_NO_ARGS_VERBS = ("list-catalyst-centers", "list-jobs")
+_NO_ARGS_VERBS = ("list-catalyst-centers",)
 
 
 class TranslateError(ValueError):
@@ -55,6 +55,10 @@ def translate_to_helper_args(action: str, request: Dict[str, Any]) -> List[str]:
     """
     if action in _NO_ARGS_VERBS:
         return [action]
+    if action == "list-jobs":
+        # automation-design doc 17/ADR-0007 - `all` is OPTIONAL here,
+        # matching helper/cli.py's own `list-jobs [--all]` shape exactly.
+        return [action, "--all"] if request.get("all") else [action]
     if action == "stop":
         # docs/adr/0018 - `who` is OPTIONAL here (an old caller, or one
         # that never went through netauto_bridge's own $SUDO_USER

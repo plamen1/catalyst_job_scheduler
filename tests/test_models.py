@@ -101,6 +101,22 @@ def test_who_rejects_unsafe_values(value):
         _job(who=value)
 
 
+# --- resolved_device / template_name (automation-design doc 17/ADR-0007) --
+
+
+def test_resolved_device_and_template_name_default_to_none():
+    # Optional so a job armed before these fields existed still loads.
+    job = _job()
+    assert job.resolved_device is None
+    assert job.template_name is None
+
+
+def test_resolved_device_and_template_name_accept_values():
+    job = _job(resolved_device="sw1", template_name="VLAN Prune v3")
+    assert job.resolved_device == "sw1"
+    assert job.template_name == "VLAN Prune v3"
+
+
 # --- extra="forbid" guards against stale/removed fields -------------------
 
 

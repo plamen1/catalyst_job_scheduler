@@ -56,6 +56,12 @@ def create_job(
         template_id=request.template_id,
         justification=request.justification,
         who=request.who,
+        # automation-design doc 17/ADR-0007 - the device/name `arm`
+        # already resolved via the template's tag (docs/adr/0011),
+        # carried into the request before this call so it's in both
+        # the stored job file and this audit record, not just one.
+        resolved_device=request.resolved_device,
+        template_name=request.template_name,
     )
 
 
