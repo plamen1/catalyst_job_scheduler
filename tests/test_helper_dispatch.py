@@ -138,6 +138,7 @@ def test_allowed_verbs_matches_adr_0006_and_0015():
     assert set(ALLOWED_VERBS) == {
         "list-catalyst-centers",
         "list-templates",
+        "list-jobs",
         "preview",
         "arm",
         "stop",
@@ -275,6 +276,12 @@ def test_fire_success_writes_fired_then_completed(ctx):
     assert fired["requester"] == "alice"
     assert fired["fired_by"] == "gnoc-service"
     assert fired["occurrence_time"] == occurrence_key(now)
+    # Real-usage-caught gap (2026-12-24): `failed` already carried this
+    # top-level, our-own-normalized key - `completed` didn't, leaving
+    # it only reachable via `result`'s own raw `deploymentId`. list-jobs
+    # (below) is the real consumer of this field now.
+    completed = audit_log.events_for_job(ctx.audit_log_path, job_id)[2]
+    assert completed["deployment_id"] == ctx.cc_client.deploy_result["deployment_id"]
 
 
 def test_fire_polls_through_non_terminal_statuses_before_completed(ctx, monkeypatch):
@@ -534,6 +541,58 @@ def test_list_catalyst_centers_reads_registry(ctx):
     assert result == {
         "catalyst_centers": [{"key": "dc-east", "base_url": FAKE_INSTANCE.base_url}]
     }
+
+
+def test_list_jobs_empty_when_no_jobs(ctx):
+    assert dispatch("list-jobs", {}, sudo_user="alice", ctx=ctx) == {"jobs": []}
+
+
+def test_list_jobs_includes_armed_job_with_no_deployment_yet(ctx):
+    armed = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+
+    result = dispatch("list-jobs", {}, sudo_user="alice", ctx=ctx)
+
+    assert result["jobs"] == [
+        {
+            "job_id": armed["job_id"],
+            "status": "active",
+            "catalyst_center": "dc-east",
+            "template_id": "vlan-prune-v3",
+            "on_calendar": armed["on_calendar"],
+            "justification": "nightly prune",
+            "requester": "alice",
+            "last_deployment_id": None,
+            "last_fired_at": None,
+        }
+    ]
+
+
+def test_list_jobs_surfaces_last_deployment_id_after_a_real_fire(ctx):
+    # Real-usage-caught gap (2026-12-24): "the status flag requires
+    # job-id and deployment-id .. where do we get deployment-id?" -
+    # this is the fix, `list-jobs` is the first place that's ever
+    # discoverable without reading the raw audit log by hand.
+    armed = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    now = datetime(2027, 1, 1, 2, 0, tzinfo=timezone.utc)
+    dispatch(
+        "fire", {"job_id": armed["job_id"]}, sudo_user="gnoc-service", ctx=ctx, now=now
+    )
+
+    result = dispatch("list-jobs", {}, sudo_user="alice", ctx=ctx)
+
+    job = result["jobs"][0]
+    assert job["status"] == "active"
+    assert job["last_deployment_id"] == "dep-1"
+    assert job["last_fired_at"] is not None
+
+
+def test_list_jobs_reflects_stopped_status(ctx):
+    armed = dispatch("arm", _arm_payload(), sudo_user="alice", ctx=ctx)
+    dispatch("stop", {"job_id": armed["job_id"]}, sudo_user="alice", ctx=ctx)
+
+    result = dispatch("list-jobs", {}, sudo_user="alice", ctx=ctx)
+
+    assert result["jobs"][0]["status"] == "stopped"
 
 
 def test_list_templates_requires_catalyst_center(ctx):

@@ -82,6 +82,10 @@ def test_translate_list_catalyst_centers_takes_no_args():
     ]
 
 
+def test_translate_list_jobs_takes_no_args():
+    assert translate_to_helper_args("list-jobs", {}) == ["list-jobs"]
+
+
 def test_translate_arm_passes_request_through_as_json():
     request = {"catalyst_center": "dc-east", "template_id": "vlan-prune-v3"}
     assert translate_to_helper_args("arm", request) == [

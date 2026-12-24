@@ -53,7 +53,7 @@ from helper.cc_client import RequestsCatalystCenterClient
 from helper.dispatch import HelperContext, HelperError, dispatch
 
 _POSITIONAL_JOB_ID_VERBS = ("fire", "stop")
-_NO_ARGS_VERBS = ("list-catalyst-centers", "refresh-registry", "sweep")
+_NO_ARGS_VERBS = ("list-catalyst-centers", "list-jobs", "refresh-registry", "sweep")
 _STATUS_VERB = "status"
 
 

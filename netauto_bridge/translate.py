@@ -17,7 +17,7 @@ _POSITIONAL_KEYS: Dict[str, Tuple[str, ...]] = {
     "stop": ("job_id",),
     "status": ("job_id", "deployment_id"),
 }
-_NO_ARGS_VERBS = ("list-catalyst-centers",)
+_NO_ARGS_VERBS = ("list-catalyst-centers", "list-jobs")
 
 
 class TranslateError(ValueError):

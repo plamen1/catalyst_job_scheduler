@@ -46,6 +46,15 @@ def test_list_catalyst_centers_rejects_extra_args():
         parse_argv(["list-catalyst-centers", "extra"])
 
 
+def test_list_jobs_takes_no_args():
+    assert parse_argv(["list-jobs"]) == ("list-jobs", {})
+
+
+def test_list_jobs_rejects_extra_args():
+    with pytest.raises(UsageError, match="usage: <helper> list-jobs"):
+        parse_argv(["list-jobs", "extra"])
+
+
 def test_refresh_registry_takes_no_args():
     assert parse_argv(["refresh-registry"]) == ("refresh-registry", {})
 
