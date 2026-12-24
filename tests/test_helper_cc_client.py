@@ -184,22 +184,57 @@ def test_list_templates_filters_out_other_projects(client, monkeypatch):
     assert [t["id"] for t in result] == ["t1", "t3"]
 
 
-def test_preview_puts_template_id(client, monkeypatch):
+def test_preview_puts_template_id_and_the_real_confirmed_params_shape(client, monkeypatch):
+    # Real-usage-caught gap (tshoot/log_output.txt, 2026-12-23): preview's
+    # own PUT never sent `params` at all, so Catalyst Center rendered the
+    # template with automation_vm/template/username all empty and came
+    # back with three DATA_MISSING validationErrors naming them.
     _patch_auth_ok(monkeypatch)
     captured = {}
 
     def fake_request(self, method, url, **kwargs):
-        captured["method"] = method
-        captured["url"] = url
-        captured["json"] = kwargs.get("json")
-        return _FakeResponse(200, {"cliPreview": "..."})
+        if url.endswith(cc_client.PREVIEW_PATH):
+            captured["method"] = method
+            captured["url"] = url
+            captured["json"] = kwargs.get("json")
+            return _FakeResponse(200, {"cliPreview": "..."})
+        return _FakeResponse(200, {"name": "test-VLAN-Change_2"})
 
     monkeypatch.setattr(requests.Session, "request", fake_request)
     result = client.preview(INSTANCE, "vlan-prune-v3")
 
     assert captured["method"] == "PUT"
     assert captured["url"].endswith("/template-programmer/template/preview")
-    assert captured["json"] == {"templateId": "vlan-prune-v3"}
+    assert captured["json"]["templateId"] == "vlan-prune-v3"
+    assert captured["json"]["params"] == {
+        "automation_vm": cc_client.socket.gethostname(),
+        "template": "test-VLAN-Change_2",
+        "username": "svc-catalyst-job",  # the `client` fixture's fake credential
+        "time": captured["json"]["params"]["time"],  # asserted below
+    }
+    import re as _re
+
+    assert _re.match(
+        r"^[A-Za-z]{3} \d{2} \d{4} \d{2}:\d{2} .+$",
+        captured["json"]["params"]["time"],
+    )
+    assert result == {"cliPreview": "..."}
+
+
+def test_preview_does_not_require_a_resolved_target_device(client, monkeypatch):
+    # preview must stay usable for a template that isn't armable yet
+    # (no tag, or no online device) - it's the tool meant to catch that
+    # BEFORE arming, so it can't itself depend on resolve_target_device()
+    # succeeding first.
+    _patch_auth_ok(monkeypatch)
+
+    def fake_request(self, method, url, **kwargs):
+        if url.endswith(cc_client.PREVIEW_PATH):
+            return _FakeResponse(200, {"cliPreview": "..."})
+        return _FakeResponse(200, {"name": "test-template"})  # no "tags" at all
+
+    monkeypatch.setattr(requests.Session, "request", fake_request)
+    result = client.preview(INSTANCE, "vlan-prune-v3")
     assert result == {"cliPreview": "..."}
 
 

@@ -1257,6 +1257,15 @@ The guardrails below substitute for it; none are built yet.
 - [ ] Dry-run/preview before committing a template deployment — the
       preview endpoint is confirmed to exist (see T1's Idempotent-role
       item); not confirmed whether it's actually side-effect-free.
+      **2026-12-23 real-usage finding, fixed same day**: `preview()`
+      was never sending the `automation_vm`/`template`/`username`/
+      `time` params ADR-0013's templates require - Catalyst Center
+      rendered them empty and rejected the call with three
+      `DATA_MISSING` validationErrors. Fixed by sharing `deploy()`'s
+      own param-building logic (`_resolve_template_params()`) - see
+      [docs/findings/catalyst-center-preview-params.md](findings/catalyst-center-preview-params.md).
+      Also confirms the no-`deviceId` question this bullet still has
+      open above: real CLI rendered fine with none sent.
 - [ ] Authentication architecture — **decided 2026-12-02, decrypt
       plumbing built 2026-12-03 (M3)**: one CC-local master credential
       per Catalyst Center instance, `systemd-creds`-encrypted, decrypted
@@ -1339,6 +1348,19 @@ test. Not reachable yet.
       zones this org's managed sites sit in, plus an "Other" escape
       hatch validated against the real IANA database - see `netauto`'s
       own `docs/projects/catalyst_job.md` for the exact shortlist.
+      **Real-usage finding, same day**: the raw `preview` response
+      (`cliPreview`/`validationErrors`) has no template name,
+      description, tags, or author at all - genuinely cryptic once a
+      template is picked. Fixed in `netauto` by printing a
+      `TemplateName:<name>|TemplateID:<id>|Description:<desc>|
+      Tags:<tags>|Author:<author>` summary the moment the picker
+      resolves a template, built entirely from `list-templates`' own
+      response (already fetched to populate the picker) - no second
+      API call. Also marked `list-templates` as mostly superseded for
+      interactive use: `preview`/`arm` already show this same live
+      list through their own picker, so there's no need to run it
+      first before either - kept only for scripted/non-interactive
+      callers that want the raw JSON with no picker UI.
 - [ ] `list`/`stop` commands for recurring jobs — agreed as in-scope for
       v1 (see [ADR-0003](adr/0003-initial-job-account-and-ha-scoping.md)),
       renamed from `cancel` to `stop` per ADR-0004. Not built. `stop`

@@ -296,19 +296,69 @@ class RequestsCatalystCenterClient:
             if template.get("projectName") == self._template_project_name
         ]
 
+    def _resolve_template_params(
+        self, session: requests.Session, instance: CatalystCenterInstance, template_id: str
+    ) -> Dict[str, str]:
+        """docs/adr/0013's 4 real Catalyst Center template variables
+        (confirmed by the tool owner, not our own audit metadata) -
+        that template's own CLI renders them into the device's running-
+        config so a network engineer reading `show run` later can see
+        which automation/user/template/time changed it. Shared by
+        `deploy()` (which also needs a real target device) and
+        `preview()` (which doesn't - real-usage-caught gap, 2026-12-23:
+        `preview`'s own PUT never sent this at all, so Catalyst Center
+        rendered the template with all 4 fields empty and came back
+        with three `DATA_MISSING` validationErrors naming them).
+        """
+        template = self._request(
+            session,
+            "GET",
+            instance.base_url.rstrip("/") + f"{TEMPLATE_DETAIL_PATH}/{template_id}",
+        )
+        # Falls back to the raw id only if a real template somehow has
+        # no "name" field - confirmed present on every real template
+        # seen so far (tshoot/log_output.txt), not expected to trigger.
+        template_name = template.get("name", template_id)
+        # `username` is this SAME instance's own decrypted CC credential
+        # - re-decrypted here rather than threading it out of
+        # `_authenticated_session` (which 4 other methods call and
+        # don't need it from) to keep that method's signature untouched
+        # for all of them.
+        username, _password = vault_credential.decrypt_instance_credential(
+            self._vault_pass_path,
+            self._credentials_path,
+            instance.key,
+            ansible_vault_bin=self._ansible_vault_bin,
+        )
+        # Tool-owner-confirmed format (2026-12-09): the automation
+        # host's own configured local timezone, not UTC - e.g.
+        # "Dec 09 2026 15:36 EST". If the host's own TZ is misconfigured
+        # (left at UTC), %Z prints "UTC" here, not a silent wrong
+        # answer - visible in the rendered CLI itself if that happens.
+        now_str = datetime.now().astimezone().strftime("%b %d %Y %H:%M %Z")
+        return {
+            "automation_vm": socket.gethostname(),
+            "template": template_name,
+            "username": username,
+            "time": now_str,
+        }
+
     def preview(
         self, instance: CatalystCenterInstance, template_id: str
     ) -> Dict[str, Any]:
         # `deviceId` deliberately omitted - the docs say it's optional,
-        # but whether preview actually behaves usefully with no device
-        # context is unverified against a real instance (ROADMAP's own
-        # T1 entry already flags this; not re-asserted as working here).
+        # and this is now confirmed working without one against a real
+        # instance (tshoot/log_output.txt, 2026-12-23: cliPreview
+        # rendered real CLI content with deviceId absent from the
+        # request and null in Catalyst Center's own response) - ROADMAP's
+        # T1 entry's "unverified" note is stale on this specific point.
         session = self._authenticated_session(instance)
+        params = self._resolve_template_params(session, instance, template_id)
         return self._request(
             session,
             "PUT",
             instance.base_url.rstrip("/") + PREVIEW_PATH,
-            json={"templateId": template_id},
+            json={"templateId": template_id, "params": params},
         )
 
     def resolve_target_device(
@@ -389,39 +439,8 @@ class RequestsCatalystCenterClient:
         device = self.resolve_target_device(instance, template_id)
 
         session = self._authenticated_session(instance)
-        template = self._request(
-            session,
-            "GET",
-            instance.base_url.rstrip("/") + f"{TEMPLATE_DETAIL_PATH}/{template_id}",
-        )
-        # Falls back to the raw id only if a real template somehow has
-        # no "name" field - confirmed present on every real template
-        # seen so far (tshoot/log_output.txt), not expected to trigger.
-        template_name = template.get("name", template_id)
-
-        # docs/adr/0013 - these 4 are REAL Catalyst Center template
-        # variables (confirmed by the tool owner, not our own audit
-        # metadata) - the template's own CLI renders them into the
-        # device's running-config (an interface description) so a
-        # network engineer reading `show run` later can see which
-        # automation/user/template/time changed it, without needing
-        # this tool's own audit log. `username` is this SAME
-        # instance's own decrypted CC credential - re-decrypted here
-        # rather than threading it out of `_authenticated_session`
-        # (which 4 other methods call and don't need it from) to keep
-        # that method's signature untouched for all of them.
-        username, _password = vault_credential.decrypt_instance_credential(
-            self._vault_pass_path,
-            self._credentials_path,
-            instance.key,
-            ansible_vault_bin=self._ansible_vault_bin,
-        )
-        # Tool-owner-confirmed format (2026-12-09): the automation
-        # host's own configured local timezone, not UTC - e.g.
-        # "Dec 09 2026 15:36 EST". If the host's own TZ is misconfigured
-        # (left at UTC), %Z prints "UTC" here, not a silent wrong
-        # answer - visible in the rendered CLI itself if that happens.
-        now_str = datetime.now().astimezone().strftime("%b %d %Y %H:%M %Z")
+        params = self._resolve_template_params(session, instance, template_id)
+        template_name = params["template"]
 
         body = {
             "forcePushTemplate": True,
@@ -431,12 +450,7 @@ class RequestsCatalystCenterClient:
                 {
                     "id": device["instanceUuid"],
                     "type": "MANAGED_DEVICE_UUID",
-                    "params": {
-                        "automation_vm": socket.gethostname(),
-                        "template": template_name,
-                        "username": username,
-                        "time": now_str,
-                    },
+                    "params": params,
                 }
             ],
         }
