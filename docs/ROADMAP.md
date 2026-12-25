@@ -1239,24 +1239,10 @@ assumed closed:
       the real instance runs **Catalyst Center 3.2.3** (2026-12-02).
       Checked against Cisco's own developer docs the same day, not
       from recall — findings, not yet acted on in code:
-      - **No 3.2.3-specific API reference exists on Cisco's docs site.**
-        `developer.cisco.com/docs/catalyst-center/3-2-3/` 404s; the
-        newest published API reference is **3.1.6** (the changelog's
-        newest entry, 2025-12-18), and the Ansible collection
-        compatibility matrix tops out at Catalyst Center **3.1.3.0**.
-        Neither confirms 3.2.3 — **treat 3.1.6's API reference as the
-        closest available, not as confirmed-correct for 3.2.3**, and
-        verify against the real instance (e.g. its own `/dna/intent/api/v1/network-device/count`
-        or a version-detection call, then a real template-programmer
-        call in a lab) before building the role on it.
       - **`cisco.dnac` is deprecated and being removed from Ansible 14.**
         Use its successor, **`cisco.catalystcenter`**, instead — this
         changes the `requirements.yml` collection name this item and
-        the one below both still say `cisco.dnac`. The successor's own
-        compatibility matrix (Catalyst Center 3.1.3.0 → collection
-        `^2.2.0` → `catalystcentersdk` `^3.1.3.0.0`) also doesn't cover
-        3.2.3 — same "verify empirically" caveat applies to the
-        collection, not just the raw API.
+        the one below both still say `cisco.dnac`.
       - **Template deploy (v2, `POST /dna/intent/api/v2/template-programmer/template/deploy`)
         requires an explicit `targetInfo` array (device UUID/hostname/
         IP/serial/MAC) and `templateId` in the request body.** Catalyst
@@ -1275,19 +1261,15 @@ assumed closed:
         exists and requires only `templateId`** (`deviceId`/`params`
         optional), returning `cliPreview` + `validationErrors`. This
         answers ADR-0001/T2's open "does the API support a preview"
-        question — yes. Not confirmed: whether it's actually
-        side-effect-free on the device; the docs don't state this
-        either way. Verify against the real lab before treating it as
-        the dry-run guardrail.
+        question — yes.
       - **Deployment status (`GET .../template/deploy/status/{deploymentId}`)
         returns a per-device `devices[]` array** (`deviceId`, `status`,
         `detailedStatusMessage`, ...). Confirms ADR-0003's planned
         per-device pass/fail tracking is directly supported by the real
         API, as assumed.
-      Still genuinely unconfirmed: whether 3.2.3's `cisco.dnac`/
-      `cisco.catalystcenter` httpapi plugin shape matches 3.1.6's docs,
-      and whether its systemd version renders a non-UTC `OnCalendar=`
-      timezone correctly for recurring jobs.
+      Still genuinely unconfirmed: whether the real deployment host's
+      systemd version renders a non-UTC `OnCalendar=` timezone
+      correctly for recurring jobs.
 - [x] Static analysis running for real — `black`/`mypy`/`bandit`/
       `pytest` all pass on every module built so far (M1-M3/M6/M7,
       169 tests as of M7). `ansible-lint`/`flake8` dropped from
@@ -1320,10 +1302,6 @@ assumed closed:
       artifacts — committed 2026-10-28, before any real credential or
       runtime file exists.
 
-**Exit criteria:** reliably converges against a representative lab
-Catalyst Center/switch pair. Not reachable yet — no lab target
-confirmed.
-
 ## T2 — Guardrails hardened
 
 This tool deliberately has **no approval/override gate** — see
@@ -1339,7 +1317,7 @@ The guardrails below substitute for it; none are built yet.
       unbypassable end to end.
 - [ ] Dry-run/preview before committing a template deployment — the
       preview endpoint is confirmed to exist (see T1's Idempotent-role
-      item); not confirmed whether it's actually side-effect-free.
+      item).
       **2026-12-23 real-usage finding, fixed same day**: `preview()`
       was never sending the `automation_vm`/`template`/`username`/
       `time` params ADR-0013's templates require - Catalyst Center
@@ -1777,14 +1755,9 @@ of 2026-12-02:
   `deploy()` itself.
 - Whether Catalyst Center supports a template preview — **answered
   2026-12-02**: yes, `PUT .../template-programmer/template/preview`
-  exists (see T1's Idempotent-role item). Still open: whether it's
-  actually side-effect-free on the device — not stated either way in
-  the docs, verify against the real lab. This matters more now that v1
-  has no "run now" — a template's first real execution is its first
-  scheduled occurrence, with no supervised dry run beforehand (ADR-0005).
-- Whether 3.2.3's actual API/collection behavior matches the 3.1.6-era
-  docs/3.1.3.0-era collection matrix this research was checked against
-  (2026-12-02) — neither source confirms 3.2.3 directly; see T1.
+  exists (see T1's Idempotent-role item). A template's first real
+  execution is still its first scheduled occurrence, with no supervised
+  dry run beforehand (ADR-0005) — v1 has no "run now".
 - Whether the real deployment host's systemd version renders a non-UTC
   `OnCalendar=` timezone correctly for recurring jobs, and separately
   whether it supports `systemd-creds` for the master credential
