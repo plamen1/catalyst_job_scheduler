@@ -9,8 +9,14 @@
   [ADR-0006](0006-authentication-architecture-master-credential-and-helper-mediated-access.md)
   2026-12-02 — permission now has a second axis (Catalyst Center's own
   RBAC on the master credential, defense-in-depth only, not load-bearing
-  for this ADR's own substitute guardrails). This ADR's own body is left
-  as the original record.
+  for this ADR's own substitute guardrails). Further amended by
+  [ADR-0021](0021-no-deny-list-snapshot-rollback-or-negative-molecule-scenario.md)
+  2026-12-25 — the protected-device deny-list this ADR's Decision item 3
+  lists as a substitute guardrail is explicitly out of scope, not a TODO;
+  ADR-0011's tag-to-single-device resolution already narrows every job
+  to one specific device, leaving no broader candidate pool for a
+  deny-list to filter. This ADR's own body is left as the original
+  record.
 - **Date:** 2026-10-26
 - **Owner:** see README.md's own Owner section (TODO once assigned).
 

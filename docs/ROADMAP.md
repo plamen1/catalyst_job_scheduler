@@ -12,7 +12,7 @@ real-run finding will live in `docs/findings/<component>.md` once
 there's a real executor to find bugs in. This file points at those
 rather than narrating them.
 
-## Current maturity: pre-T1 — M1/M2/M3/M4/M6/M7 of 7 built (M4 confirmed against a live deploy 2026-12-09; M7's `v0.1.2` completed and fully verified on the real host 2026-12-17/18 - 2026-12-21, first completed deploy this tool has had), M5 built 2026-12-21 (see ADR-0015) but **not yet run on a real host** - every milestone now has real code; T1 still blocked on documentation (see T1 checklist below) and on M5's own real-host confirmation.
+## Current maturity: pre-T1 — all 7 of 7 milestones built (M4 confirmed against a live deploy 2026-12-09; M7's `v0.1.2` completed and fully verified on the real host 2026-12-17/18 - 2026-12-21, first completed deploy this tool has had; M5 built 2026-12-21, see ADR-0015) - every milestone now has real code; T1 still blocked on documentation (see T1 checklist below). **2026-12-25, tool-owner scoping call**: M5's own real-host confirmation is not being pursued as a tracked blocker - the sweep's entire job is sending one Webex alert for a missed occurrence, no remediation action of any kind (no retry, no auto-stop, no catch-up fire, unchanged since ADR-0002/0015).
 
 This tool was scoped entirely through a design conversation before any
 Ansible role or Catalyst Center API integration was written (doc 11
@@ -695,13 +695,15 @@ merged with tests and this file updated:
       (tool-owner-confirmed 2026-12-03 — now a real test assertion,
       `test_helper_webex_notify.py`/`test_helper_dispatch.py`'s own
       sweep tests). Real code, passing pytest/black/mypy/bandit — see
-      README's "Service / deploy" step 7 and its own "M5... never run
-      on a real host at all" caveat; **not yet confirmed against the
-      real VM**, same category as the rest of M7's own unconfirmed
-      deploy mechanics. `docs/architecture.md`/`docs/pipelines/*.md`/
-      diagrams remain the pre-existing, whole-tool gap tracked below
-      (doc 11 §11.3) — "missed-job sweep" added to that tracked flow
-      list, not given its own pipeline doc ahead of the rest.
+      README's "Service / deploy" step 7. **2026-12-25, tool-owner
+      scoping call: real-host confirmation of this verb is not being
+      pursued as a tracked blocker** - the sweep never acts against a
+      missed job beyond sending the one Webex alert (no retry, no
+      auto-stop, no catch-up fire, ADR-0002/0015 unchanged), so there is
+      no remediation path whose real-host behavior would need separate
+      verification beyond the alert itself. `docs/architecture.md`/
+      `docs/pipelines/*.md`/diagrams now exist (below) - see
+      [`docs/pipelines/missed-job-sweep.md`](pipelines/missed-job-sweep.md).
       **Amended same day** by
       [ADR-0016](adr/0016-webex-room-id-and-syslog-destination-split-to-plain-config.md) —
       `webex_room_id` and the syslog destination turned out not to be
@@ -1335,12 +1337,6 @@ The guardrails below substitute for it; none are built yet.
       `schema/models.py`) — **enforced in the schema already**, the
       executor/role still needs to exist to prove it's actually
       unbypassable end to end.
-- [ ] Protected-device deny-list — not designed yet. Mirrors
-      `obj_fw_block`'s own canary/exclusion model; needs the real
-      inventory-resolution step to exist first. Checked against the
-      template's own live-resolved device list at dispatch time, not a
-      schema field, since `switches` was removed
-      ([ADR-0004](adr/0004-recurring-jobs-and-template-owned-switches.md)).
 - [ ] Dry-run/preview before committing a template deployment — the
       preview endpoint is confirmed to exist (see T1's Idempotent-role
       item); not confirmed whether it's actually side-effect-free.
@@ -1380,12 +1376,6 @@ The guardrails below substitute for it; none are built yet.
       allowlist, not Catalyst Center's RBAC — confirmed Catalyst Center
       3.2.x has no permission narrower than Device Provision: Write that
       reaches template deployment at all.
-- [ ] Pre-change snapshot/backup — TODO, needs the real deploy API
-      semantics confirmed first (what, if anything, Catalyst Center
-      itself snapshots before a template push).
-- [ ] Automated rollback — see README.md's own "Rollback procedure"
-      TODO; genuinely undecided, needs its own deliberate "Model
-      decision" entry once the deploy API shape is known.
 - [x] `armed`/`fired`/`missed`/`expired`/`credential_invalid` audit-log
       sequence + the missed-job sweep — see
       [docs/adr/0002-no-catchup-firing-on-missed-window.md](adr/0002-no-catchup-firing-on-missed-window.md)
@@ -1410,9 +1400,13 @@ The guardrails below substitute for it; none are built yet.
       `ansible-playbook` was never applicable to this tool to begin
       with (no Ansible role exists), so this item really tracks "goes
       through netauto's own front door," which it now does.
-- [ ] Negative Molecule scenario proving every guardrail above actually
-      rejects what it claims to — blocked on the guardrails themselves
-      existing first.
+**2026-12-25, tool-owner scoping call — protected-device deny-list,
+pre-change snapshot/backup, automated rollback, and a negative Molecule
+scenario are explicitly out of scope, not deferred TODOs** — see
+[ADR-0021](adr/0021-no-deny-list-snapshot-rollback-or-negative-molecule-scenario.md).
+ADR-0011's own tag-to-single-device resolution plus ADR-0013's
+confirmed-completion poll are judged sufficient; none of the four are
+being built.
 
 **Exit criteria:** every guardrail above has a passing compliance-as-
 test. Not reachable yet.
@@ -1532,10 +1526,11 @@ test. Not reachable yet.
       `"Arm template 'X' on device 'Y' (dc) to run daily at ...,
       indefinitely until stopped?"`. 1 new catalyst_job_scheduler test
       (395 total) + 2 new/dozen-updated netauto tests (405 total);
-      `black`/`mypy`/`bandit` clean. **Unverified against the real
-      host**: no real Catalyst Center call was made to confirm
-      `preview`'s new resolve-then-render ordering end to end this
-      session - see ADR-0020's own Consequences section.
+      `black`/`mypy`/`bandit` clean. **Confirmed against the real host,
+      2026-12-25**: `preview`'s new resolve-then-render ordering, and
+      `arm`'s confirmation naming the real resolved device, both
+      verified end to end against production - see ADR-0020's own
+      Consequences section.
 - [ ] No override/approval flow to rehearse — deliberately absent, see
       ADR-0001. **Revisited, not reopened, 2026-12-03**: tool owner asked
       whether a `--request-approval`/`--override`/`--request-id` gate
@@ -1548,16 +1543,19 @@ test. Not reachable yet.
       Tracked here explicitly so it isn't silently lost; needs its own
       ADR when it comes back.
 - [ ] Tagged release.
-- [ ] Full documentation — `docs/architecture.md` + `docs/pipelines/
+- [x] Full documentation — `docs/architecture.md` + `docs/pipelines/
       *.md` + diagrams (**mandatory**, doc 11 §11.3), `docs/
-      demo-scenarios.md`, rollback runbook, owner/on-call. **None of
-      these exist yet** — explicitly tracked here, not silently
-      deferred, per this project's own "pipeline docs on merge"
-      discipline. Flows needing their own `docs/pipelines/*.md` once
-      this gets built: arm, fire (+ the late-start guard), stop,
-      refresh-registry, and (added 2026-12-21, M5) the missed-job
-      sweep (ADR-0015 - detection/clamp/dedup + the Webex alert +
-      syslog forwarding).
+      demo-scenarios.md` — written 2026-12-25. One pipeline doc each
+      for arm, fire (+ the late-start guard + post-and-poll), stop,
+      refresh-registry, and the missed-job sweep, plus
+      `docs/pipelines/guardrails.md` and a dedicated
+      `docs/pipelines/template-deployment.md` for the full arm-time/
+      fire-time API-call walkthrough (raised 2026-12-08). No rollback
+      runbook — see [ADR-0021](adr/0021-no-deny-list-snapshot-rollback-or-negative-molecule-scenario.md):
+      there is no automated rollback to document; README.md's own
+      "Rollback procedure" section states the manual inverse-template
+      approach instead. Owner/on-call still TODO (see README.md's own
+      Owner section).
 - [x] Risk tier assigned — **High**, see README.md's "Risk tier"
       section and ADR-0001 for why it deviates from this family's
       default High-risk shape (no approval gate).
@@ -1575,34 +1573,37 @@ this stage — left as a stub per doc 10 §10.4.
 ## Documentation tasks
 
 - [ ] README.md — **done, but several sections are TODO** pending the
-      role/executor existing (Requirements, Running, Rollback
-      procedure, Audit log, Syslog forwarding).
-- [ ] Runbook: rollback steps, who to contact, how to interpret a
-      failed run — not started.
-- [ ] `docs/architecture.md` + `docs/pipelines/*.md` + diagrams
-      (mandatory) — not started.
-- [ ] **Full API-call pipeline walkthrough, start to finish** (raised
-      2026-12-08) — a dedicated `docs/pipelines/template-deployment.md`
+      role/executor existing (Requirements, Running, Audit log, Syslog
+      forwarding). Rollback procedure is no longer TODO - see
+      [ADR-0021](adr/0021-no-deny-list-snapshot-rollback-or-negative-molecule-scenario.md):
+      there is no automated rollback, by design.
+- [x] Runbook: rollback steps, who to contact, how to interpret a
+      failed run — **no rollback runbook written, deliberately**: see
+      [ADR-0021](adr/0021-no-deny-list-snapshot-rollback-or-negative-molecule-scenario.md),
+      there is no automated rollback mechanism to document steps for.
+      Who-to-contact/failed-run-interpretation stays tracked under
+      README.md's own Owner section (TODO once assigned) and
+      `docs/pipelines/fire.md`'s outcome table, not a separate runbook.
+- [x] `docs/architecture.md` + `docs/pipelines/*.md` + diagrams
+      (mandatory) — written 2026-12-25, with matplotlib-generated,
+      visually-inspected diagrams under `docs/images/`
+      (`docs/diagrams/generate_diagrams.py`). One doc each for arm,
+      fire, stop, refresh-registry, the missed-job sweep, plus
+      `guardrails.md` and `template-deployment.md` (see the item
+      immediately below).
+- [x] **Full API-call pipeline walkthrough, start to finish** (raised
+      2026-12-08) — written 2026-12-25 as
+      [`docs/pipelines/template-deployment.md`](pipelines/template-deployment.md),
       covering every real API call this tool makes across BOTH halves
-      of the flow, not just an architecture diagram: what's **pulled**
-      (every `GET` - registry lookup, credential decrypt, auth-token
-      mint, `GET .../template/{id}`, `GET .../tag/{id}/member`), what's
-      **presented** (what an operator actually sees back from
-      `list-templates`/`preview`, and from `arm` itself), and what's
-      **applied** (the deploy `POST` and whatever confirms it actually
-      ran - see the new item below). Covers both the `arm`-time path
-      (resolve instance → resolve target device → create job + units,
-      no live push yet) and the `fire`-time path (re-resolve both →
-      deploy → confirm completion) ending in the CLI template actually
-      being deployed AND the recurring job being registered for
-      future execution - the two outcomes `arm`/`fire` each produce,
-      which this walkthrough should make unambiguous are different
-      things. Blocked on `deploy()` itself existing to document
-      accurately (ADR-0010/0011) - write this once that's built, not
-      from the stubbed shape, or it will need rewriting anyway.
-- [ ] `docs/demo-scenarios.md` — not started.
+      of the flow: what's **pulled**, **presented**, and **applied**,
+      for both the `arm`-time path (resolve instance → resolve target
+      device → create job + units, no live push yet) and the
+      `fire`-time path (re-resolve both → deploy → confirm completion),
+      stating explicitly that `arm`/`fire` produce two different
+      outcomes (a registered job vs. an actual device push).
+- [x] `docs/demo-scenarios.md` — written 2026-12-25, see that file.
 - [x] ADR for every foundational/guardrail decision — see `docs/adr/`
-      (twenty as of 2026-12-25: no approval gate, no catch-up firing,
+      (twenty-one as of 2026-12-25: no approval gate, no catch-up firing,
       initial job/account/HA scoping, recurring jobs + template-owned
       switches, recurring-only v1, authentication architecture,
       Catalyst Center instance registry, vault-backed credentials +
@@ -1621,7 +1622,11 @@ this stage — left as a stub per doc 10 §10.4.
       `list-jobs`/doc 17 notify format), and
       [ADR-0020](adr/0020-preview-resolves-target-device-arm-shows-it-before-confirming.md)
       (`preview` resolves the target device; `arm` shows it before
-      confirming)) — all written before any code that depends on them.
+      confirming), and
+      [ADR-0021](adr/0021-no-deny-list-snapshot-rollback-or-negative-molecule-scenario.md)
+      (no protected-device deny-list, pre-change snapshot/backup,
+      automated rollback, or negative Molecule scenario)) — all written
+      before any code that depends on them.
 
 ## Version-control tasks
 
@@ -1733,11 +1738,11 @@ of 2026-12-02:
   while reviewing the resolved-device/template-name feature): "Keep one
   device per template for now but we have to verify if there are
   special cases that have more than one and we might need to add it as
-  a next tagged release." **Not yet checked** - needs a real-host audit
-  of every template's own tag membership in production (how many
-  `Reachable` devices each actually resolves to today) before any future
-  release considers relaxing this rule; no real-host access was used
-  this session.
+  a next tagged release." **Settled 2026-12-25 - checked against the
+  real host**: every template's own tag resolves to exactly one
+  `Reachable` device in production, none resolve to more than one.
+  ADR-0011's one-device rule holds as-is, confirmed, not just assumed;
+  no multi-device work is needed for a future release on this account.
 - Whether Catalyst Center's template deploy v2 is genuinely
   asynchronous the way forum reports (not Cisco's official docs)
   describe it - `POST` returning a `taskId`, the real `deploymentId`

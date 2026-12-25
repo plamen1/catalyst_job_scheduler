@@ -128,8 +128,6 @@ Checked against the real code before building anything, per doc 11
   existing server-side resolve — a deliberate, accepted doubling, same
   reasoning `_resolve_and_confirm_aws_prefix_target`'s own module
   docstring already gives for aws_prefix/fw's identical tradeoff.
-- Real-host-unverified: this session's work was verified only via the
-  existing test suite (netauto 405 tests, catalyst_job_scheduler 395
-  tests, both green) and `black`/`mypy`/`bandit` on this repo's side —
-  no real Catalyst Center call was made to confirm `preview`'s new
-  resolve-then-render ordering end to end.
+- **Confirmed against the real host, 2026-12-25**: `preview`'s new
+  resolve-then-render ordering, and `arm`'s confirmation naming the real
+  resolved device, both verified end to end against production.

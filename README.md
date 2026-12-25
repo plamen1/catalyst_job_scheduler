@@ -796,15 +796,14 @@ unit needs `requiretty` disabled, and the sudoers grant itself remain
 unverified until that's resolved and a deploy actually completes.
 
 **M5 (the missed-job sweep + Webex notifier, docs/adr/0015) is real
-code with a passing test suite, but has never run on a real host at
-all** — step 7 above is untested against the real VM, same caveat the
-rest of this section already carries for the base tool. In particular:
-whether a bare `ansible-vault view` (no collection, no connection
-plugin) genuinely needs no `PATH`/`WorkingDirectory` beyond what the
-fire-time unit already relies on (see
-`deploy/systemd/catalyst-job-missed-sweep.service`'s own comment) is
-reasoned from the fire unit's own proven mechanism, not independently
-confirmed for this specific call.
+code with a passing test suite.** **2026-12-25, tool-owner scoping
+call**: this verb's own real-host confirmation is not being pursued as
+a tracked blocker - the sweep never acts against a missed job beyond
+sending one Webex alert (no retry, no auto-stop, no catch-up fire,
+ADR-0002/0015 unchanged), so there is no further remediation behavior
+whose real-host mechanics would need separate verification. See
+[`docs/pipelines/missed-job-sweep.md`](docs/pipelines/missed-job-sweep.md)
+for the full flow.
 
 ## Inputs
 
@@ -858,15 +857,14 @@ questions.
 
 ## Rollback procedure
 
-TODO — not yet designed. Unlike `aws_prefix_update`'s inverse-the-delta
-model, a template deployment's rollback shape depends entirely on
-whether Catalyst Center's own template programmer exposes an inverse/
-undo operation, or whether this needs its own separate "rollback
-template" selected by the operator the same way the forward job is.
-Needs a deliberate decision once the role/API integration exists — see
-`obj_fw_block/docs/ROADMAP.md`'s "Model decision" entry for the
-reasoning process to follow, don't default to one without writing down
-why.
+**No automated rollback exists, deliberately — see
+[ADR-0021](docs/adr/0021-no-deny-list-snapshot-rollback-or-negative-molecule-scenario.md),
+2026-12-25.** Unlike `aws_prefix_update`'s inverse-the-delta model, this
+tool tracks no special "undo" relationship between templates. An
+operator who needs to undo a pushed change arms (or runs) the inverse
+CLI template through the normal `arm` path, the same way as any other
+change — there is no dedicated rollback verb, no pre-change snapshot,
+and no backup taken before a push.
 
 ## Audit log
 
@@ -1102,11 +1100,11 @@ docs/
 - [docs/adr/0018-who-attribution-and-widened-webex-scope.md](docs/adr/0018-who-attribution-and-widened-webex-scope.md)
 - [docs/adr/0019-resolved-device-template-name-human-schedule-and-active-only-list.md](docs/adr/0019-resolved-device-template-name-human-schedule-and-active-only-list.md)
 - [docs/adr/0020-preview-resolves-target-device-arm-shows-it-before-confirming.md](docs/adr/0020-preview-resolves-target-device-arm-shows-it-before-confirming.md)
+- [docs/adr/0021-no-deny-list-snapshot-rollback-or-negative-molecule-scenario.md](docs/adr/0021-no-deny-list-snapshot-rollback-or-negative-molecule-scenario.md)
 - [docs/ROADMAP.md](docs/ROADMAP.md) — maturity tracked against
   [doc 10](https://github.com/plamen1/automation-design/blob/main/docs/10-implementation-roadmap.md)'s
   T1–T5 checkboxes.
-- `docs/architecture.md` + `docs/pipelines/` + `docs/demo-scenarios.md` —
-  **not yet written**, mandatory per
-  [doc 11 §11.3](https://github.com/plamen1/automation-design/blob/main/docs/11-project-template.md#113-the-diagrampipeline-doc-requirement-mandatory)
-  before this tool reaches T2 exit. Tracked in docs/ROADMAP.md, not
-  silently skipped.
+- [docs/architecture.md](docs/architecture.md) + [docs/pipelines/](docs/pipelines/)
+  + [docs/demo-scenarios.md](docs/demo-scenarios.md) — written
+  2026-12-25, per
+  [doc 11 §11.3](https://github.com/plamen1/automation-design/blob/main/docs/11-project-template.md#113-the-diagrampipeline-doc-requirement-mandatory).
