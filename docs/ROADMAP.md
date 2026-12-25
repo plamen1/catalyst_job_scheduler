@@ -1510,6 +1510,32 @@ test. Not reachable yet.
       `docs/projects/catalyst_job.md`. Not yet confirmed against the
       real host (the arm/stop cycle above was tested just before this
       was built, on the prior, single-job-only `stop`).
+      **ADR-0020, 2026-12-25, tool-owner finding**: "I was under the
+      impression when arming the job the devices that were part of the
+      tag which is applied to the template would get resolved and
+      displayed similarly like aws_prefix inventory resolve before
+      proceeding with the question to arm the service indefinitely."
+      Checked first, per doc 11 §11.0.1: `netauto`'s own `preview`
+      command's docstring already *claimed* exactly this, but
+      `_handle_preview` never called `resolve_target_device()` at all -
+      aspirational docstring, not real behavior. Fixed by making
+      `_handle_preview` resolve (and reject on) the target device
+      before rendering any CLI content, returning
+      `{"template_name", "resolved_device", "preview"}` instead of the
+      bare `cliPreview` response; `netauto`'s own `arm` command now
+      calls `preview` via a new `_resolve_catalyst_job_target()` helper
+      immediately after `catalyst_center`/`template_id` are known -
+      before any schedule prompt, and before the confirmation itself -
+      mirroring `aws_prefix_update`'s own `_resolve_and_confirm_aws_
+      prefix_target` "never confirm blind" pattern (doc 01 §1.3). The
+      confirmation text itself now names the real device:
+      `"Arm template 'X' on device 'Y' (dc) to run daily at ...,
+      indefinitely until stopped?"`. 1 new catalyst_job_scheduler test
+      (395 total) + 2 new/dozen-updated netauto tests (405 total);
+      `black`/`mypy`/`bandit` clean. **Unverified against the real
+      host**: no real Catalyst Center call was made to confirm
+      `preview`'s new resolve-then-render ordering end to end this
+      session - see ADR-0020's own Consequences section.
 - [ ] No override/approval flow to rehearse — deliberately absent, see
       ADR-0001. **Revisited, not reopened, 2026-12-03**: tool owner asked
       whether a `--request-approval`/`--override`/`--request-id` gate
@@ -1576,19 +1602,26 @@ this stage — left as a stub per doc 10 §10.4.
       from the stubbed shape, or it will need rewriting anyway.
 - [ ] `docs/demo-scenarios.md` — not started.
 - [x] ADR for every foundational/guardrail decision — see `docs/adr/`
-      (seventeen as of 2026-12-23: no approval gate, no catch-up
-      firing, initial job/account/HA scoping, recurring jobs +
-      template-owned switches, recurring-only v1, authentication
-      architecture, Catalyst Center instance registry, vault-backed
-      credentials + privilege split, NetBox-sourced registry refresh,
-      M4's HTTP client, template-tag device resolution, dedicated (not
-      shared) vault-pass, deploy post-and-poll, sealed vault-pass
+      (twenty as of 2026-12-25: no approval gate, no catch-up firing,
+      initial job/account/HA scoping, recurring jobs + template-owned
+      switches, recurring-only v1, authentication architecture,
+      Catalyst Center instance registry, vault-backed credentials +
+      privilege split, NetBox-sourced registry refresh, M4's HTTP
+      client, template-tag device resolution, dedicated (not shared)
+      vault-pass, deploy post-and-poll, sealed vault-pass
       (`systemd-creds`), missed-job sweep + Webex-only notifier,
-      Webex room/syslog split to plain config, and
+      Webex room/syslog split to plain config,
       [ADR-0017](adr/0017-testing-against-workdir-without-touching-production.md)
-      — how `-workdir` testing stays isolated from the live release,
-      and why `arm` has no safe isolated test path) — all written
-      before any code that depends on them.
+      (how `-workdir` testing stays isolated from the live release, and
+      why `arm` has no safe isolated test path),
+      [ADR-0018](adr/0018-who-attribution-and-widened-webex-scope.md)
+      (`who` attribution + widened Webex scope),
+      [ADR-0019](adr/0019-resolved-device-template-name-human-schedule-and-active-only-list.md)
+      (resolved device/template name/human schedule/active-only
+      `list-jobs`/doc 17 notify format), and
+      [ADR-0020](adr/0020-preview-resolves-target-device-arm-shows-it-before-confirming.md)
+      (`preview` resolves the target device; `arm` shows it before
+      confirming)) — all written before any code that depends on them.
 
 ## Version-control tasks
 

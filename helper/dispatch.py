@@ -887,7 +887,23 @@ def _handle_preview(
     catalyst_center = _require_str(args, "catalyst_center")
     template_id = _require_str(args, "template_id")
     instance = _resolve_instance(ctx, catalyst_center)
-    return _call_cc_client("preview", ctx.cc_client.preview, instance, template_id)
+    # docs/adr/0011 - resolve (and reject on) the template's target
+    # device FIRST, the same rule `arm` enforces, so a misconfigured
+    # template/tag is caught here too, before any CLI content is even
+    # rendered. automation-design doc 17/ADR-0007 - this is also what
+    # lets a caller (netauto's `arm` confirmation) show the real
+    # resolved device before anyone is asked to confirm anything,
+    # rather than only discovering it after a job already exists.
+    target = _call_cc_client(
+        "preview", ctx.cc_client.resolve_target_device, instance, template_id
+    )
+    resolved_device = target.device.get("hostname") or target.device.get("instanceUuid")
+    rendered = _call_cc_client("preview", ctx.cc_client.preview, instance, template_id)
+    return {
+        "template_name": target.template_name,
+        "resolved_device": resolved_device,
+        "preview": rendered,
+    }
 
 
 def _handle_status(

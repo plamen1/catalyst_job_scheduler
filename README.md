@@ -195,6 +195,19 @@ of this flag. Each entry's own `template_name`/`resolved_device`
 existing `template_id`/`on_calendar`, falling back gracefully for a
 job armed before those fields existed.
 
+**`preview` resolves (and rejects on) the target device before
+rendering any CLI content, as of `docs/adr/0020`** — it now returns
+`{"template_name": ..., "resolved_device": ..., "preview": {...the
+previous cliPreview response, unchanged...}}` instead of the bare
+`cliPreview` response. `netauto`'s own `arm` command calls `preview`
+for exactly this reason immediately after `catalyst_center`/
+`template_id` are known, before any schedule prompt or the
+confirmation itself — "Arm template 'X' on device 'Y' (dc) to run
+daily at ..., indefinitely until stopped?" now names the real device,
+not just the template id, closing a real gap: an operator previously
+had no way to see which device an indefinite recurring job would
+target until after answering "yes."
+
 There is no `netauto catalyst_job fire` — `fire` is reachable only
 through the fire-time systemd service unit's own direct invocation
 (`gnoc-service`, no `sudo` at all as of `docs/adr/0008`), never through
@@ -1088,6 +1101,7 @@ docs/
 - [docs/adr/0017-testing-against-workdir-without-touching-production.md](docs/adr/0017-testing-against-workdir-without-touching-production.md)
 - [docs/adr/0018-who-attribution-and-widened-webex-scope.md](docs/adr/0018-who-attribution-and-widened-webex-scope.md)
 - [docs/adr/0019-resolved-device-template-name-human-schedule-and-active-only-list.md](docs/adr/0019-resolved-device-template-name-human-schedule-and-active-only-list.md)
+- [docs/adr/0020-preview-resolves-target-device-arm-shows-it-before-confirming.md](docs/adr/0020-preview-resolves-target-device-arm-shows-it-before-confirming.md)
 - [docs/ROADMAP.md](docs/ROADMAP.md) — maturity tracked against
   [doc 10](https://github.com/plamen1/automation-design/blob/main/docs/10-implementation-roadmap.md)'s
   T1–T5 checkboxes.

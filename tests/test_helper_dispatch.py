@@ -872,7 +872,11 @@ def test_preview_delegates_to_client(ctx):
         sudo_user="alice",
         ctx=ctx,
     )
-    assert result == {"would_change": ["sw1"]}
+    assert result == {
+        "template_name": "Test VLAN Template",
+        "resolved_device": "sw1",
+        "preview": {"would_change": ["sw1"]},
+    }
 
 
 def test_preview_wraps_cc_client_failure_as_helper_error(ctx):
@@ -882,6 +886,26 @@ def test_preview_wraps_cc_client_failure_as_helper_error(ctx):
         "bad vault pass"
     )
     with pytest.raises(HelperError, match="preview failed"):
+        dispatch(
+            "preview",
+            {"catalyst_center": "dc-east", "template_id": "vlan-prune-v3"},
+            sudo_user="alice",
+            ctx=ctx,
+        )
+
+
+def test_preview_rejects_before_rendering_cli_when_target_resolution_fails(ctx):
+    from helper.cc_client import TargetResolutionRejected
+
+    # Also set a DIFFERENT preview_raises so the test can tell which
+    # client call actually happened - if `cc_client.preview()` had been
+    # reached, this exception's own message ("would not reach this")
+    # would show up instead of resolve_target_device's.
+    ctx.cc_client.resolve_target_device_raises = TargetResolutionRejected(
+        "zero_online_devices", "no online device under this template's tag"
+    )
+    ctx.cc_client.preview_raises = RuntimeError("would not reach this")
+    with pytest.raises(HelperError, match="no online device under this template's tag"):
         dispatch(
             "preview",
             {"catalyst_center": "dc-east", "template_id": "vlan-prune-v3"},
