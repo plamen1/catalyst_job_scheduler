@@ -1290,14 +1290,60 @@ assumed closed:
 - [x] Unit tests (pytest) for the schema — `tests/test_models.py`, 17
       cases, passing.
 - [x] `.pre-commit-config.yaml` with `detect-secrets` — committed
-      2026-10-28, **not yet activated anywhere** (see the T1 item
-      below — same real gap `aws_prefix_update` hit on 2026-10-15,
-      being avoided here by writing it down immediately instead of
-      discovering it weeks later).
-- [ ] `scripts/setup-python-env.sh` **run** (not just committed) in
-      every clone that will ever commit here, including the real
-      deployment host once one exists. Not yet run anywhere as of
-      this entry.
+      2026-10-28, **activated 2026-12-25** by actually running
+      `scripts/setup-python-env.sh` (see the item immediately below) —
+      hook registered at `.git/hooks/pre-commit`, `.secrets.baseline`
+      generated and reviewed (2 findings, both confirmed false
+      positives — a placeholder `CHANGE-ME` in
+      `config/catalyst_center_credentials.example.yml` and a test
+      fixture literal in `tests/test_helper_vault_credential.py`).
+      Also found and fixed, same pass: the black hook's own `files:`
+      regex had been stuck at `^(schema|tests|scripts)/` since
+      2026-10-28 — `helper/`, `netauto_bridge/`, `jobstore/`, and
+      `scheduling/` all gained real Python since, silently unchecked by
+      this hook the whole time (caught manually every session via a
+      standalone `black --check .`, never by the hook itself). Widened
+      to cover all four.
+- [x] `scripts/setup-python-env.sh` **run** (not just committed) —
+      **run for real 2026-12-25**, on this tool's own dev clone.
+      Surfaced two real, previously-undiscovered Windows portability
+      bugs in the script itself (first time it was ever actually
+      executed, on any platform): (1) it hardcoded `.venv/bin/activate`
+      — Windows venvs have no `bin/`, only `Scripts/`; fixed with a
+      conditional. (2) a bare `pip install --upgrade pip` fails on
+      Windows (pip refuses to self-upgrade in place while invoked as
+      its own `.exe`) — fixed by switching to `python -m pip` for both
+      install calls, which works on every platform. Real-host (Linux)
+      run still pending — not yet exercised there.
+
+      **Same pass, also found and fixed**: this repo had no `.yamllint`
+      or `.gitattributes` at all, unlike `aws_prefix_update`/
+      `obj_fw_block`, which both already carry one — the first real
+      repo-wide `yamllint .` run (never actually exercised before
+      today) failed on a stale indentation inconsistency in
+      `inventories/production/netbox_catalyst_centers.yml` (1-space vs
+      2-space list items, fixed) and on `new-lines` mismatches that
+      turned out to be a harmless, host-local artifact of this
+      machine's own `core.autocrlf=true` convention (CLAUDE.md) — every
+      flagged file's actual git-stored content was already clean LF
+      (confirmed via `git show HEAD:<path>`), only the local working-
+      tree checkout showed CRLF. Added `.yamllint` (mirroring the
+      sibling repos' own convention, `new-lines` disabled here with the
+      reason recorded) and `.gitattributes` (`* text=auto eol=lf`,
+      matching `obj_fw_block`'s own documented wording) so future
+      checkouts/commits don't drift. **Caught and reverted before
+      committing**: `git add --renormalize .` initially re-staged the
+      three real ansible-vault ciphertext files
+      (`authentication/netbox_auth.yml`, `authentication/
+      webex_notify.yml`, `config/catalyst_center_credentials.yml`) with
+      their own local CRLF artifact baked in as real content, because
+      `.gitattributes`'s `-text` override on those three paths doesn't
+      stop `--renormalize` from taking the raw working-tree bytes
+      verbatim — caught via a byte-level `git show HEAD:<path>` vs.
+      working-tree diff before the commit, restored from `HEAD` with
+      `git restore --staged --worktree`, confirmed byte-identical
+      afterward. No vault file content was ever actually committed
+      changed.
 - [x] `.gitignore` covering vault password files and runtime-generated
       artifacts — committed 2026-10-28, before any real credential or
       runtime file exists.
@@ -1443,7 +1489,7 @@ test. Not reachable yet.
       on the real host 2026-12-24**, same session as `arm`'s own first
       real test below: `netauto catalyst_job arm --justification
       "testing with the testing template"` through the full interactive
-      picker (catalyst center -> template, with the summary line -> 
+      picker (catalyst center -> template, with the summary line ->
       `daily` frequency -> `14:30` -> `India` timezone, correctly
       resolved to `Asia/Kolkata`, shown back in the confirmation prompt)
       returned `{"job_id": "cj-db9ab0d72fb0", "on_calendar": "*-*-*
@@ -1608,7 +1654,13 @@ this stage — left as a stub per doc 10 §10.4.
 
 ## Version-control tasks
 
-- [ ] `CODEOWNERS` — not created yet.
+- [x] `CODEOWNERS` — created 2026-12-25, mirroring
+      `aws_prefix_update`'s own exact convention (automation-design doc
+      14 §14.1's "codeowners" tier — `netauto-admins`, currently the
+      tool owner only): `*   @plamen1`. Branch protection's own "require
+      review from Code Owners" rule still needs enabling on GitHub
+      itself for this to be a real gate, not just a naming convention —
+      see the item immediately below.
 - [ ] Branch protection on `main` — not configured yet.
 - [ ] First tagged release — the official, T1-exit-gated milestone tag
       is not reachable yet. Distinct from the pragmatic, pre-T1 tags

@@ -1,0 +1,13 @@
+# Normalize line endings for new/changed files going forward. Existing
+# files with CRLF are NOT retroactively rewritten by this alone — see
+# docs/ROADMAP.md's "Deferred hygiene items" for the one-time
+# `git add --renormalize .` this would need to actually apply repo-wide.
+* text=auto eol=lf
+*.sh text eol=lf
+
+# ansible-vault ciphertext (docs/adr/0008/0012) — opaque encrypted
+# blobs, not real YAML despite the .yml extension. Never let any
+# line-ending normalization touch these bytes.
+authentication/netbox_auth.yml -text
+authentication/webex_notify.yml -text
+config/catalyst_center_credentials.yml -text
