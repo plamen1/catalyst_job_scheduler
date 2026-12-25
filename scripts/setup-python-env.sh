@@ -60,7 +60,19 @@ else
 fi
 
 # shellcheck disable=SC1091
-source .venv/bin/activate
+if [ -f .venv/bin/activate ]; then
+  source .venv/bin/activate
+else
+  # Windows venv layout has no bin/, only Scripts/ - found 2026-12-25
+  # running this script for real for the first time ever (on this
+  # tool's own dev machine, CLAUDE.md: native Windows, no Linux VM).
+  # Unlike aws_prefix_update/obj_fw_block's two-machine split
+  # (ansible-core doesn't run on Windows), this tool has no Ansible
+  # role (ADR-0003/0006) - nothing below actually needs a Linux host,
+  # so there was no real reason for this one hardcoded path to block
+  # Windows dev use.
+  source .venv/Scripts/activate
+fi
 
 # Situational, not universal - only set PIP_TRUSTED_HOST_LIST if THIS
 # host actually needs it (real finding, aws_prefix_update/obj_fw_block's
@@ -111,10 +123,14 @@ if [ -n "$PIP_TRUSTED_HOST_LIST" ]; then
 fi
 
 echo "==> Upgrading pip"
-pip install --upgrade pip $PIP_TRUSTED_HOSTS -q
+# `python -m pip`, not a bare `pip` call - found 2026-12-25 on Windows:
+# pip refuses to self-upgrade in place while invoked as its own `pip.exe`
+# ("please run ... python.exe -m pip install --upgrade pip" instead).
+# `-m pip` sidesteps this on every platform, not just Windows.
+python -m pip install --upgrade pip $PIP_TRUSTED_HOSTS -q
 
 echo "==> Installing dev/lint/test tooling (requirements-dev.txt)"
-pip install -r requirements-dev.txt $PIP_TRUSTED_HOSTS -q
+python -m pip install -r requirements-dev.txt $PIP_TRUSTED_HOSTS -q
 
 echo "==> Installing pre-commit git hook"
 pre-commit install
@@ -130,7 +146,7 @@ fi
 
 echo ""
 echo "==> Python environment ready. Sanity checks:"
-echo "    source .venv/bin/activate"
+echo "    source .venv/bin/activate   # or .venv/Scripts/activate on Windows"
 echo "    pytest tests/ -v"
 echo "    yamllint ."
 echo "    black --check <paths from .pre-commit-config.yaml's own black hook>"

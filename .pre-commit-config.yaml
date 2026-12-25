@@ -25,10 +25,12 @@ repos:
   - repo: https://github.com/psf/black
     rev: 24.10.0
     hooks:
-      # Widen this `files:` scope once roles/<role>/filter_plugins and
-      # roles/<role>/scripts exist (see aws_prefix_update's own
-      # .pre-commit-config.yaml, which had to do the same thing after
-      # starting schema/tests-only) - don't let it silently stay narrow
-      # once there's more live Python to lint.
+      # Widened 2026-12-25, activating this hook for the first time
+      # (docs/ROADMAP.md's own setup-python-env.sh item): this tool has
+      # no Ansible role (ADR-0003/0006), so there's no roles/<role>/ to
+      # widen into the way the comment above once expected - but
+      # helper/, netauto_bridge/, jobstore/, and scheduling/ all gained
+      # real Python since this was last schema/tests/scripts-only, and
+      # had been silently unchecked by this hook the whole time.
       - id: black
-        files: ^(schema|tests|scripts)/
+        files: ^(schema|tests|scripts|helper|netauto_bridge|jobstore|scheduling)/

@@ -1,0 +1,8 @@
+# Every change to this repo requires review from a `netauto-admins`
+# member (automation-design doc 14 §14.1's "codeowners" tier -
+# currently the tool owner only). Combined with branch protection's
+# "require review from Code Owners" rule, this is what makes
+# `netauto-admins` a real review gate on `main`, not just a naming
+# convention - see automation-design's own CODEOWNERS for the
+# fleet-wide pattern this mirrors.
+*   @plamen1

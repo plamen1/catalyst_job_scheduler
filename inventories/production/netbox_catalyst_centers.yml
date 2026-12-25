@@ -9,8 +9,8 @@ group_by:
   - sites
   - tags
 device_query_filters:
- - has_primary_ip: 'true'
- - status: 'active'
+  - has_primary_ip: 'true'
+  - status: 'active'
 
 query_filters:
   - role: "net-catalyst-center"

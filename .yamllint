@@ -1,0 +1,29 @@
+extends: default
+
+rules:
+  line-length: disable
+  document-start: disable
+  truthy:
+    allowed-values: ["true", "false", "yes", "no"]
+  comments:
+    min-spaces-from-content: 1
+  comments-indentation: disable
+  indentation:
+    spaces: consistent
+    indent-sequences: consistent
+  # Disabled, unlike the sibling repos' own copy of this config: this
+  # machine's own git convention is core.autocrlf=true (CLAUDE.md,
+  # native Windows host) - checked-out working-tree files legitimately
+  # show CRLF locally even though every file here is stored as clean
+  # LF in the repository itself (confirmed via `git show HEAD:<path>`
+  # for every file this rule used to flag, 2026-12-25). Enforcing this
+  # here would just fail on a harmless, host-local checkout artifact.
+  new-lines: disable
+
+ignore: |
+  .venv/
+  # ansible-vault ciphertext (docs/adr/0008/0012) - opaque encrypted
+  # blobs, not real YAML despite the .yml extension.
+  authentication/netbox_auth.yml
+  authentication/webex_notify.yml
+  config/catalyst_center_credentials.yml
