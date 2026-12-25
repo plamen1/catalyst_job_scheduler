@@ -1794,7 +1794,12 @@ of 2026-12-02:
   (a recurring job's `template_id` could point at content that changes
   between occurrences).
 - The rollback model — inverse-via-Catalyst-Center vs. a second,
-  operator-chosen "undo" template. Genuinely undecided, not defaulted.
+  operator-chosen "undo" template. **Settled 2026-12-25**
+  ([ADR-0021](adr/0021-no-deny-list-snapshot-rollback-or-negative-molecule-scenario.md)):
+  no automated rollback, no dedicated "undo" template relationship
+  tracked between templates — an operator who needs to undo a pushed
+  change arms (or runs) the inverse CLI template through the normal
+  `arm` path, same as any other job.
 - Whether Prime's own workflow has an equivalent recurring mechanism —
   ADR-0001's no-approval-gate decision was justified by one-off Prime
   parity; with v1 recurring-only, indefinite no-gate execution is this
