@@ -173,4 +173,12 @@ creating it and confirming the exact, case-sensitive name.
   ships as an obvious placeholder until the tool owner creates the
   project and confirms it.
 - Expanding beyond exactly one device per template - explicitly
-  deferred, not designed.
+  deferred, not designed. **Settled 2026-12-25**: re-raised in
+  [ADR-0019](0019-resolved-device-template-name-human-schedule-and-active-only-list.md)
+  as a verification item ("keep one device per template for now but we
+  have to verify if there are special cases that have more than one"),
+  then checked against the real host - every template's own tag
+  resolves to exactly one `Reachable` device in production, none
+  resolve to more than one. This rule stays as the real, confirmed
+  behavior, not an untested assumption; no multi-device work is planned
+  on this account.
