@@ -1678,15 +1678,19 @@ this stage — left as a stub per doc 10 §10.4.
       local working-directory edit) has something to deploy for real-
       host testing - those are expected before T1 exit, not a
       contradiction of this item.
-- [ ] **Release ordering for ADR-0022's `interval` field, explicit**:
-      this repo's own pragmatic tag must be cut and deployed to the
-      automation VM (so its `schema/schema.json` actually accepts
-      `interval`, `additionalProperties: false`) **before** `netauto`'s
-      own `--interval` CLI change reaches that same VM — `netauto`'s
-      `_validate_request` checks against the deployed schema, so the
-      wrong order means an operator using `--interval` hits a confusing
-      schema-rejection instead of a clean CLI error. Not yet done either
-      side as of 2026-12-26.
+- [x] **Release ordering for ADR-0022's `interval` field, explicit**:
+      this repo's own pragmatic tag (`v0.1.18`, 2026-12-26) must be
+      *deployed to the automation VM* (so its `schema/schema.json`
+      actually accepts `interval`, `additionalProperties: false`)
+      **before** `netauto`'s own already-merged `--interval` CLI change
+      reaches that same VM — `netauto`'s `_validate_request` checks
+      against the deployed schema, so the wrong order means an operator
+      using `--interval` hits a confusing schema-rejection instead of a
+      clean CLI error. Tag cut 2026-12-26; **neither side has been
+      deployed to the VM yet** — this is a real-host action for the
+      tool owner, not something done from here (see "Automation VM
+      access" in the standing conventions this program already
+      follows).
 - [x] `.pre-commit-config.yaml` + `.secrets.baseline` committed
       (2026-10-28) — **hook not yet activated anywhere**; see the T1
       item above, this exact gap is why it's called out twice.
