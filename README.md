@@ -3,7 +3,10 @@
 ## Purpose
 
 Triggers pre-defined Cisco Catalyst Center template-deployment jobs on a
-recurring cadence (daily/weekly/monthly) until stopped. Replaces the
+recurring cadence (daily/weekly/monthly — weekly can also repeat every N
+weeks instead of every week, see
+[docs/adr/0022-weekly-recurrence-interval.md](docs/adr/0022-weekly-recurrence-interval.md))
+until stopped. Replaces the
 equivalent workflow GNOC currently runs by hand through Cisco Prime. An
 operator picks a Catalyst Center instance (from a configured list) and a
 template (from that Catalyst Center's own template catalog) — **not
@@ -838,7 +841,8 @@ rejected loudly, not silently ignored.
 | `timezone` | string | yes | IANA name (e.g. `America/New_York`) — no implicit UTC |
 | `weekdays` | list of strings | required if `weekly`, forbidden otherwise | Subset of mon–sun, no duplicates |
 | `day_of_month` | int | required if `monthly`, forbidden otherwise | 1–28 (capped below 29–31 — see `schema/models.py`'s comment) |
-| `start_date` | datetime | no | First eligible occurrence; must be ≥2 minutes in the future (`MIN_SCHEDULING_LEAD`) if given; omit to start at the next cadence match |
+| `interval` | int | no, `weekly` only | "Every N weeks" instead of every week (e.g. `2` = biweekly); 2–52; requires `start_date` to anchor which calendar week is "week 0" ([ADR-0022](docs/adr/0022-weekly-recurrence-interval.md)) |
+| `start_date` | datetime | no | First eligible occurrence; must be ≥2 minutes in the future (`MIN_SCHEDULING_LEAD`) if given; omit to start at the next cadence match. A naive (no-timezone) value means wall-clock time AT THIS RECURRENCE'S OWN SITE (`timezone` above), not UTC (ADR-0022) |
 | `end_date` | datetime | no | Last eligible occurrence; omit for indefinite until `stop` |
 
 ## What it changes

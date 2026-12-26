@@ -65,9 +65,67 @@ def _require_set(value: Optional[object], message: str) -> None:
         raise AssertionError(message)
 
 
+def _as_site_local_aware(value: datetime, tz: ZoneInfo) -> datetime:
+    """A naive `start_date`/`end_date` means wall-clock time AT THE
+    RECURRENCE'S OWN SITE (docs/adr/0022's "Design decision 2") - the
+    same convention `schema/models.py::check_arm_constraints` now applies
+    too (its own, deliberately different `_as_utc_aware`, kept there only
+    for the `now` parameter, which is a plain UTC wall-clock convention,
+    not a site-local one). Python's own `datetime.astimezone()` on a
+    *naive* value assumes host-system-local time, which is neither of
+    those - never call it directly on `start_date`/`end_date` without
+    going through this first.
+    """
+    return value.replace(tzinfo=tz) if value.tzinfo is None else value.astimezone(tz)
+
+
+def _week_monday(day: date) -> date:
+    return day - timedelta(days=day.weekday())
+
+
+def _week_in_interval(day: date, recurrence: Recurrence) -> bool:
+    """True when `day` falls on an interval-eligible week - always True
+    when `interval` is unset (every week, today's behavior). `interval`
+    only exists on a `weekly` recurrence with `start_date` set
+    (schema/models.py's own cross-field validator), which anchors which
+    calendar week is "week 0." Python's `%` is sign-safe, so this is
+    correct even for a `day` before `start_date` (expected_occurrences
+    already clamps the window there in practice, but this stays total).
+    """
+    if not recurrence.interval:
+        return True
+    _require_set(recurrence.start_date, "interval requires start_date to anchor week 0")
+    tz = ZoneInfo(recurrence.timezone)
+    anchor_monday = _week_monday(
+        _as_site_local_aware(cast(datetime, recurrence.start_date), tz).date()
+    )
+    weeks_since_anchor = (_week_monday(day) - anchor_monday).days // 7
+    return weeks_since_anchor % recurrence.interval == 0
+
+
+def _matches_weekday(day: date, recurrence: Recurrence) -> bool:
+    """Weekday-only check for `weekly` - ignores `interval` entirely.
+    Shared by `_matches_day` (full check, interval included) and
+    `is_off_interval_week` (which needs the weekday match WITHOUT the
+    interval filter, to tell "off week" apart from "wrong weekday").
+    """
+    _require_set(recurrence.weekdays, "weekly recurrence missing weekdays")
+    return _WEEKDAY_ORDER[day.weekday()] in cast(List[str], recurrence.weekdays)
+
+
 def render_on_calendar(recurrence: Recurrence) -> str:
     """Render this recurrence as a systemd `OnCalendar=` value (the string
     itself, no `OnCalendar=` prefix - the caller embeds it in a unit file).
+
+    A `weekly` recurrence's `interval` (docs/adr/0022) is NOT encoded
+    here - the rendered string always means "every matching weekday,
+    every week," identically to an interval-less weekly recurrence.
+    Interval filtering happens at fire time, in Python
+    (`is_off_interval_week`/`_matches_day` below), never in this string -
+    see ADR-0022's "Design decision 1" for why (systemd's own ISO-week
+    step syntax is unverified against this program's real deployment
+    host, the same reason the timezone suffix above is still an open
+    question too).
     """
     hour, minute = recurrence.time.split(":")
     time_part = f"{hour}:{minute}:00"
@@ -100,7 +158,20 @@ def describe_recurrence(recurrence: Recurrence) -> str:
         _require_set(recurrence.weekdays, "weekly recurrence missing weekdays")
         ordered = sorted(cast(List[str], recurrence.weekdays), key=_WEEKDAY_ORDER.index)
         days = ", ".join(_SYSTEMD_WEEKDAY_NAME[d] for d in ordered)
-        when = f"weekly on {days}"
+        if recurrence.interval:
+            # docs/adr/0022 - the anchor date is not decorative: without
+            # it, "every 2 weeks" doesn't say WHICH weeks, unlike plain
+            # daily/weekly/monthly. Rendered with the same site-local
+            # interpretation as everything else that reads start_date
+            # (Design decision 2) - this is exactly the value that would
+            # silently disagree with the real firing parity otherwise.
+            tz = ZoneInfo(recurrence.timezone)
+            anchor = _as_site_local_aware(
+                cast(datetime, recurrence.start_date), tz
+            ).date()
+            when = f"every {recurrence.interval} weeks on {days} (from {anchor.isoformat()})"
+        else:
+            when = f"weekly on {days}"
     elif recurrence.frequency == RecurrenceFrequency.MONTHLY:
         _require_set(recurrence.day_of_month, "monthly recurrence missing day_of_month")
         when = f"monthly on day {recurrence.day_of_month}"
@@ -113,10 +184,36 @@ def _matches_day(day: date, recurrence: Recurrence) -> bool:
     if recurrence.frequency == RecurrenceFrequency.DAILY:
         return True
     if recurrence.frequency == RecurrenceFrequency.WEEKLY:
-        _require_set(recurrence.weekdays, "weekly recurrence missing weekdays")
-        return _WEEKDAY_ORDER[day.weekday()] in cast(List[str], recurrence.weekdays)
+        return _matches_weekday(day, recurrence) and _week_in_interval(day, recurrence)
     _require_set(recurrence.day_of_month, "monthly recurrence missing day_of_month")
     return day.day == recurrence.day_of_month
+
+
+def is_off_interval_week(recurrence: Recurrence, now: datetime) -> bool:
+    """True when `now` falls on a day this recurrence would normally fire
+    on (right weekday for a `weekly` recurrence with `interval` set), but
+    the interval's own week-parity excludes this particular week - i.e.
+    systemd's `OnCalendar=` (which has no interval filter of its own, see
+    docs/adr/0022's "Design decision 1") woke the fire path on a
+    legitimate weekday that just isn't a real occurrence this time.
+
+    Deliberately **day-based, not time-based** - no tolerance window like
+    `resolve_occurrence` takes. A *late* fire attempt on an off-interval
+    week must still read as "off week," not fall through to
+    `resolve_occurrence` returning `None` and being treated as a missed
+    real occurrence (it never was one) - alerting on a week nothing was
+    ever expected to happen is worse than a tolerance mismatch would be.
+
+    `False` immediately for any non-weekly or no-interval recurrence -
+    those have no "off week" concept at all; `_week_in_interval` would
+    also return `True` for them, but checking `interval` directly up
+    front avoids a pointless weekday check too.
+    """
+    if recurrence.frequency != RecurrenceFrequency.WEEKLY or not recurrence.interval:
+        return False
+    tz = ZoneInfo(recurrence.timezone)
+    day = now.astimezone(tz).date()
+    return _matches_weekday(day, recurrence) and not _week_in_interval(day, recurrence)
 
 
 def _candidate_at(day: date, recurrence: Recurrence, tz: ZoneInfo) -> datetime:
@@ -139,9 +236,9 @@ def expected_occurrences(
     lo = window_start.astimezone(tz)
     hi = window_end.astimezone(tz)
     if recurrence.start_date is not None:
-        lo = max(lo, recurrence.start_date.astimezone(tz))
+        lo = max(lo, _as_site_local_aware(recurrence.start_date, tz))
     if recurrence.end_date is not None:
-        hi = min(hi, recurrence.end_date.astimezone(tz))
+        hi = min(hi, _as_site_local_aware(recurrence.end_date, tz))
     if lo >= hi:
         return []
 
@@ -216,12 +313,30 @@ def next_occurrence(recurrence: Recurrence, after: datetime) -> Optional[datetim
 
     tz = ZoneInfo(recurrence.timezone)
     after_tz = after.astimezone(tz)
-    if recurrence.end_date is not None and after_tz >= recurrence.end_date.astimezone(
-        tz
+    if recurrence.end_date is not None and after_tz >= _as_site_local_aware(
+        recurrence.end_date, tz
     ):
         return None
 
+    # docs/adr/0022 - two real bugs, fixed together:
+    # 1. A fixed 40-day lookahead isn't wide enough once `interval` can
+    #    push real occurrences further apart than one month (one weekday,
+    #    interval=6 -> 42 days between occurrences) - widen it to cover
+    #    at least `interval + 1` weeks for a weekly+interval recurrence.
+    # 2. `window_start` used to be bare `after_tz + 1s` - if `start_date`
+    #    is further out than the lookahead window, this silently found
+    #    nothing and returned None (the "recurrence has ended" value),
+    #    even though the recurrence simply hasn't started yet. Clamp the
+    #    window's start forward to `start_date` (never backward - this
+    #    must stay strictly after `after`).
     window_start = after_tz + timedelta(seconds=1)
-    window_end = after_tz + _NEXT_OCCURRENCE_LOOKAHEAD
+    if recurrence.start_date is not None:
+        window_start = max(
+            window_start, _as_site_local_aware(recurrence.start_date, tz)
+        )
+    lookahead = _NEXT_OCCURRENCE_LOOKAHEAD
+    if recurrence.frequency == RecurrenceFrequency.WEEKLY and recurrence.interval:
+        lookahead = max(lookahead, timedelta(weeks=recurrence.interval + 1))
+    window_end = window_start + lookahead
     occurrences = expected_occurrences(recurrence, window_start, window_end)
     return occurrences[0] if occurrences else None

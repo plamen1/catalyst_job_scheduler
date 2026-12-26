@@ -100,7 +100,7 @@ chain, against the same device.
 | Pipeline | Doc | Diagram |
 |---|---|---|
 | `arm` — create a recurring job, confirm the real resolved device first | [`docs/pipelines/arm.md`](pipelines/arm.md) | Resolve → confirm → validate → guardrail → create → enable timer → notify |
-| `fire` (+ ADR-0002 late-start guard, ADR-0013 post-and-poll) | [`docs/pipelines/fire.md`](pipelines/fire.md) | Status check → occurrence resolve → claim → deploy → poll → outcome |
+| `fire` (+ ADR-0002 late-start guard, ADR-0013 post-and-poll, ADR-0022 interval) | [`docs/pipelines/fire.md`](pipelines/fire.md) | Status check → off-interval-week check → occurrence resolve → claim → deploy → poll → outcome |
 | `stop` — audit + unit teardown, no Catalyst Center call | [`docs/pipelines/stop.md`](pipelines/stop.md) | Load → audit → teardown → notify |
 | `refresh-registry` (ADR-0009) | [`docs/pipelines/refresh-registry.md`](pipelines/refresh-registry.md) | Fetch → diff → overwrite |
 | Missed-job sweep (ADR-0015) — alert only, no remediation action | [`docs/pipelines/missed-job-sweep.md`](pipelines/missed-job-sweep.md) | Watermark → per-job clamp → expected-occurrence check → alert → save |
@@ -112,7 +112,7 @@ chain, against the same device.
 | Module | Role |
 |---|---|
 | `schema/models.py` | `JobRequest`/`Recurrence` — the one source of truth for what a valid request looks like, exported to `schema/schema.json` |
-| `scheduling/calendar.py` | `Recurrence` → `OnCalendar=` rendering, `describe_recurrence()` (human schedule), `expected_occurrences`/`resolve_occurrence`/`occurrence_key`/`next_occurrence` |
+| `scheduling/calendar.py` | `Recurrence` → `OnCalendar=` rendering (interval never encoded here, ADR-0022), `describe_recurrence()` (human schedule), `expected_occurrences`/`resolve_occurrence`/`occurrence_key`/`next_occurrence`/`is_off_interval_week` |
 | `scheduling/units.py` | Job-id generation/validation, the two fixed timer/service unit-file templates — no operator free text ever reaches a unit file |
 | `jobstore/store.py` | One immutable job definition file per job (atomic write); status derived from the audit log, never a second mutable field |
 | `jobstore/audit_log.py` | `audit_log.jsonl` — the authoritative event record, plus syslog forwarding |

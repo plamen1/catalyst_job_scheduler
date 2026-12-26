@@ -1627,7 +1627,7 @@ this stage — left as a stub per doc 10 §10.4.
       outcomes (a registered job vs. an actual device push).
 - [x] `docs/demo-scenarios.md` — written 2026-12-25, see that file.
 - [x] ADR for every foundational/guardrail decision — see `docs/adr/`
-      (twenty-one as of 2026-12-25: no approval gate, no catch-up firing,
+      (twenty-two as of 2026-12-26: no approval gate, no catch-up firing,
       initial job/account/HA scoping, recurring jobs + template-owned
       switches, recurring-only v1, authentication architecture,
       Catalyst Center instance registry, vault-backed credentials +
@@ -1649,8 +1649,17 @@ this stage — left as a stub per doc 10 §10.4.
       confirming), and
       [ADR-0021](adr/0021-no-deny-list-snapshot-rollback-or-negative-molecule-scenario.md)
       (no protected-device deny-list, pre-change snapshot/backup,
-      automated rollback, or negative Molecule scenario)) — all written
-      before any code that depends on them.
+      automated rollback, or negative Molecule scenario), and
+      [ADR-0022](adr/0022-weekly-recurrence-interval.md) (weekly
+      recurrence gains `interval`, "every N weeks" — the interval filter
+      lives entirely in Python, never encoded into `OnCalendar=`; also
+      fixed two real bugs found while designing it: a naive
+      `start_date`/`end_date` was read three different, disagreeing ways
+      across `check_arm_constraints` vs. `expected_occurrences`, now
+      consistently "site-local wall-clock time" everywhere; and
+      `next_occurrence`'s lookahead window was too narrow/started too
+      early for a wide interval or a far-future `start_date`)) — all
+      written before any code that depends on them.
 
 ## Version-control tasks
 
@@ -1669,6 +1678,15 @@ this stage — left as a stub per doc 10 §10.4.
       local working-directory edit) has something to deploy for real-
       host testing - those are expected before T1 exit, not a
       contradiction of this item.
+- [ ] **Release ordering for ADR-0022's `interval` field, explicit**:
+      this repo's own pragmatic tag must be cut and deployed to the
+      automation VM (so its `schema/schema.json` actually accepts
+      `interval`, `additionalProperties: false`) **before** `netauto`'s
+      own `--interval` CLI change reaches that same VM — `netauto`'s
+      `_validate_request` checks against the deployed schema, so the
+      wrong order means an operator using `--interval` hits a confusing
+      schema-rejection instead of a clean CLI error. Not yet done either
+      side as of 2026-12-26.
 - [x] `.pre-commit-config.yaml` + `.secrets.baseline` committed
       (2026-10-28) — **hook not yet activated anywhere**; see the T1
       item above, this exact gap is why it's called out twice.

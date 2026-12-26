@@ -37,7 +37,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import List, Optional
-from zoneinfo import available_timezones
+from zoneinfo import ZoneInfo, available_timezones
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -105,6 +105,24 @@ class Recurrence(BaseModel):
         le=MAX_MONTHLY_DAY,
         description="Required and only valid when frequency is 'monthly'",
     )
+    # docs/adr/0022 - "every Nth week" on top of weekly's own weekday
+    # selection (biweekly, every-third-week, etc.). Floor of 2: `1` would
+    # be a redundant second way to say "every week" - omit the field
+    # instead. Capped at 52: beyond roughly a year's cadence this tool has
+    # no real use case, same defensive-cap spirit as MAX_MONTHLY_DAY above.
+    # Requires start_date (enforced below) - it anchors which calendar
+    # week is "week 0" for the interval's own modulo arithmetic
+    # (scheduling/calendar.py's _week_in_interval).
+    interval: Optional[int] = Field(
+        None,
+        ge=2,
+        le=52,
+        description=(
+            "Only valid when frequency is 'weekly'; fire every Nth week "
+            "instead of every week. Requires start_date to anchor week 0. "
+            "Omit (never 1) for every week."
+        ),
+    )
     start_date: Optional[datetime] = Field(
         None,
         description="First eligible occurrence; omit to start at the next cadence match",
@@ -155,11 +173,18 @@ class Recurrence(BaseModel):
                 raise ValueError(
                     "day_of_month must not be set when frequency is 'weekly'"
                 )
+            if self.interval is not None and self.start_date is None:
+                raise ValueError(
+                    "start_date is required when interval is set - it anchors "
+                    "which calendar week is 'week 0'"
+                )
         elif self.frequency == RecurrenceFrequency.MONTHLY:
             if self.day_of_month is None:
                 raise ValueError("day_of_month is required when frequency is 'monthly'")
             if self.weekdays is not None:
                 raise ValueError("weekdays must not be set when frequency is 'monthly'")
+            if self.interval is not None:
+                raise ValueError("interval must not be set when frequency is 'monthly'")
         else:  # DAILY
             if self.weekdays is not None:
                 raise ValueError("weekdays must not be set when frequency is 'daily'")
@@ -167,6 +192,8 @@ class Recurrence(BaseModel):
                 raise ValueError(
                     "day_of_month must not be set when frequency is 'daily'"
                 )
+            if self.interval is not None:
+                raise ValueError("interval must not be set when frequency is 'daily'")
 
         # Structural only - end_date after start_date holds regardless of
         # when this object is constructed. Deliberately NOT checking
@@ -180,6 +207,20 @@ class Recurrence(BaseModel):
 
 def _as_utc_aware(value: datetime) -> datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+
+
+def _as_site_local_aware(value: datetime, tz: ZoneInfo) -> datetime:
+    """A naive `start_date`/`end_date` means wall-clock time AT THE
+    RECURRENCE'S OWN SITE - the same "local time at the target site"
+    convention `time`/`timezone` already carry (docs/adr/0022). An aware
+    value is converted as given. Deliberately NOT `_as_utc_aware` above:
+    that treats a naive value as UTC, which is a real, now-fixed
+    inconsistency with how `scheduling/calendar.py`'s occurrence engine
+    reads the same two fields (docs/adr/0022's "Design decision 2") - a
+    naive 2027-01-04 with timezone "America/New_York" means midnight at
+    that site, not midnight UTC (19:00 the previous evening there).
+    """
+    return value.replace(tzinfo=tz) if value.tzinfo is None else value.astimezone(tz)
 
 
 def check_arm_constraints(
@@ -203,14 +244,15 @@ def check_arm_constraints(
     checks the current moment, not `Recurrence`'s own shape.
     """
     now = _as_utc_aware(now) if now is not None else datetime.now(timezone.utc)
+    tz = ZoneInfo(recurrence.timezone)
     if recurrence.start_date is not None:
-        start = _as_utc_aware(recurrence.start_date)
+        start = _as_site_local_aware(recurrence.start_date, tz)
         if start < now + MIN_SCHEDULING_LEAD:
             raise ValueError(
                 f"start_date must be at least {MIN_SCHEDULING_LEAD} in the future"
             )
     if recurrence.end_date is not None:
-        end = _as_utc_aware(recurrence.end_date)
+        end = _as_site_local_aware(recurrence.end_date, tz)
         if end <= now:
             raise ValueError("end_date must be in the future")
 

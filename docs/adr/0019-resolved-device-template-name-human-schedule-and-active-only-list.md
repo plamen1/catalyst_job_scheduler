@@ -8,6 +8,10 @@
   automation-design's [doc 17](../../../automation-design/docs/17-notification-message-standards.md)/
   [ADR-0007](../../../automation-design/docs/adr/0007-notification-message-content-and-format-standard.md)
   (the fleet-wide content/format standard this is the first adoption of).
+  Further amended by [ADR-0022](0022-weekly-recurrence-interval.md)
+  (2026-12-26) — `describe_recurrence()` (this ADR's Decision item 4)
+  gains wording for weekly's new `interval` field; everything else here
+  is unchanged.
 - **Date:** 2026-12-24.
 - **Owner:** see README.md's own Owner section (TODO once assigned).
 
