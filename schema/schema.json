@@ -49,6 +49,21 @@
           "description": "Required and only valid when frequency is 'monthly'",
           "title": "Day Of Month"
         },
+        "interval": {
+          "anyOf": [
+            {
+              "maximum": 52,
+              "minimum": 2,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only valid when frequency is 'weekly'; fire every Nth week instead of every week. Requires start_date to anchor week 0. Omit (never 1) for every week.",
+          "title": "Interval"
+        },
         "start_date": {
           "anyOf": [
             {

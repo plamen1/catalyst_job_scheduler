@@ -32,7 +32,31 @@ shape `aws_prefix_update`'s own `sync`/`rollback` already use (doc 01
 §1.3) — an operator confirming an indefinite recurring job should
 never do so blind.
 
-## Part 2 — `list-jobs`, active-only by default
+## Part 2 — Arming a biweekly job, and the off-interval-week skip
+
+```
+netauto catalyst_job arm --justification "team walkthrough" --frequency weekly \
+  --weekday mon --interval 2 --start-date 2027-01-04
+```
+
+([ADR-0022](adr/0022-weekly-recurrence-interval.md).) Narrate: `--interval`
+is only offered once `weekly` is picked, and setting it prompts for
+`--start-date` if not already given (it anchors which calendar week is
+"week 0" — `arm` never asked for `start_date` at all before this). The
+confirmation names the cadence explicitly: `"...to run weekly every 2
+weeks..."`, not a bare `"weekly"` that would undersell what's actually
+being armed.
+
+Point out, without needing to wait two real weeks live: the installed
+systemd timer still wakes the service **every** Monday (the interval is
+never encoded into `OnCalendar=` itself, see ADR-0022's own rationale) —
+it's `scheduling.calendar.is_off_interval_week()`, checked at the very
+start of the `fire` pipeline, that recognizes an "off" week and returns
+a clean `skipped`/`off_interval_week` with no audit event and no alert.
+`list-jobs`' own `schedule` field shows the human-readable form including
+the anchor date: `"every 2 weeks on Mon (from 2027-01-04) at ..."`.
+
+## Part 3 — `list-jobs`, active-only by default
 
 ```
 netauto catalyst_job list-jobs
@@ -47,7 +71,7 @@ status. Point out the resolved device, template name, and
 human-readable schedule (`"daily at 14:30 America/New_York"`, not the
 raw `OnCalendar=` string) on each row.
 
-## Part 3 — Stopping jobs, no "stop ALL?" trap
+## Part 4 — Stopping jobs, no "stop ALL?" trap
 
 ```
 netauto catalyst_job stop
@@ -61,7 +85,7 @@ stopped in its own call underneath. Show that the stopped job's unit
 is actually removed from `systemctl list-timers` afterward (2026-12-24
 fix — it previously lingered).
 
-## Part 4 — The guardrails, live
+## Part 5 — The guardrails, live
 
 One command per guardrail, each deliberately triggering the rejection:
 
@@ -72,9 +96,10 @@ One command per guardrail, each deliberately triggering the rejection:
 2. **Zero or multiple online devices** — a template whose tag resolves
    to no `Reachable` device, or more than one; show the named guard
    (`zero_online_devices`/`multiple_target_devices`) in the error text.
-3. **Invalid schedule** — an out-of-range day-of-month, or a monthly
-   recurrence missing `day_of_month`; show the pydantic validation
-   rejection, no job created.
+3. **Invalid schedule** — an out-of-range day-of-month, a monthly
+   recurrence missing `day_of_month`, or `interval` set without
+   `start_date` ([ADR-0022](adr/0022-weekly-recurrence-interval.md));
+   show the pydantic validation rejection, no job created.
 4. **A deploy that never confirms** ([ADR-0013](adr/0013-deploy-post-and-poll-real-shape.md)) —
    narrate (no need to simulate live) that a `POST deploy` returning
    200 is never trusted alone; `fire` polls `status` to an explicit
@@ -86,7 +111,7 @@ alongside this part for the full summary table, and
 for why there is no protected-device deny-list, pre-change snapshot,
 or automated rollback to demo — none of the three exist, by design.
 
-## Part 5 — Operational details worth a mention, not a full run
+## Part 6 — Operational details worth a mention, not a full run
 
 - `audit_log.jsonl` — the authoritative record of every `armed`/
   `fired`/`stopped`/`missed`/`completed`/`failed`/`rejected`/

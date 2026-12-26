@@ -26,6 +26,20 @@ message.
 deliberately writes nothing, since nothing actually happened and
 `missed` would wrongly imply a legitimate occurrence was skipped.
 
+### Off-interval-week check ([ADR-0022](../adr/0022-weekly-recurrence-interval.md))
+
+Checked before the late-start guard, for a `weekly` recurrence with
+`interval` set ("every N weeks") only. The interval is never encoded
+into `OnCalendar=` itself (systemd still wakes this path every matching
+weekday, every week — ADR-0022's own Decision 1), so
+`scheduling.calendar.is_off_interval_week(now)` tells a real occurrence
+apart from a wake that landed on the right weekday but a week the
+interval excludes. If `True`: return `skipped`/`off_interval_week`,
+write **no** audit event, send **no** alert — day-based, not
+tolerance-based, so a *late* wake on an off week still reads as "off
+week" rather than falling through to the late-start guard below and
+being wrongly recorded as a missed real occurrence.
+
 ### Late-start guard ([ADR-0002](../adr/0002-no-catchup-firing-on-missed-window.md))
 
 `scheduling.calendar.resolve_occurrence(now, FIRE_TOLERANCE=5min)` —

@@ -567,6 +567,101 @@ def test_fire_outside_tolerance_writes_missed(ctx):
     assert actions == ["armed", "missed"]
 
 
+# --- docs/adr/0022: weekly recurrence `interval` ("every N weeks") --------
+
+
+def _biweekly_arm_payload(**overrides):
+    # 2030-01-07/14/21 are real, pinned Mondays - far enough in the
+    # future that MIN_SCHEDULING_LEAD is trivially satisfied at arm time
+    # regardless of when this test actually runs.
+    base = _arm_payload(
+        recurrence={
+            "frequency": "weekly",
+            "weekdays": ["mon"],
+            "time": "02:00",
+            "timezone": "UTC",
+            "interval": 2,
+            "start_date": "2030-01-07T00:00:00Z",
+        }
+    )
+    base.update(overrides)
+    return base
+
+
+def test_fire_on_off_interval_week_is_skipped_with_no_audit_event_or_alert(
+    ctx, _fake_webex
+):
+    armed = dispatch("arm", _biweekly_arm_payload(), sudo_user="alice", ctx=ctx)
+    job_id = armed["job_id"]
+    off_week = datetime(2030, 1, 14, 2, 0, tzinfo=timezone.utc)  # anchor + 1 week
+
+    result = dispatch(
+        "fire", {"job_id": job_id}, sudo_user="gnoc-service", ctx=ctx, now=off_week
+    )
+
+    assert result == {
+        "job_id": job_id,
+        "status": "skipped",
+        "reason": "off_interval_week",
+    }
+    actions = [
+        e["action"] for e in audit_log.events_for_job(ctx.audit_log_path, job_id)
+    ]
+    assert actions == ["armed"]  # fire added nothing
+    assert [s for s in _fake_webex if s[0] == "fire"] == []  # no fire-outcome alert
+
+
+def test_fire_on_off_interval_week_skipped_even_hours_late(ctx):
+    # The day-based check, not FIRE_TOLERANCE's 5-minute window, is what
+    # must catch this - a late wake on an off week is still an off week,
+    # never a missed real occurrence.
+    armed = dispatch("arm", _biweekly_arm_payload(), sudo_user="alice", ctx=ctx)
+    job_id = armed["job_id"]
+    off_week_late = datetime(2030, 1, 14, 23, 0, tzinfo=timezone.utc)
+
+    result = dispatch(
+        "fire", {"job_id": job_id}, sudo_user="gnoc-service", ctx=ctx, now=off_week_late
+    )
+
+    assert result == {
+        "job_id": job_id,
+        "status": "skipped",
+        "reason": "off_interval_week",
+    }
+    actions = [
+        e["action"] for e in audit_log.events_for_job(ctx.audit_log_path, job_id)
+    ]
+    assert actions == ["armed"]
+
+
+def test_fire_on_real_interval_week_occurrence_still_fires(ctx):
+    armed = dispatch("arm", _biweekly_arm_payload(), sudo_user="alice", ctx=ctx)
+    job_id = armed["job_id"]
+    on_week = datetime(2030, 1, 7, 2, 0, tzinfo=timezone.utc)  # the anchor itself
+
+    result = dispatch(
+        "fire", {"job_id": job_id}, sudo_user="gnoc-service", ctx=ctx, now=on_week
+    )
+
+    assert result["status"] == "completed"
+    actions = [
+        e["action"] for e in audit_log.events_for_job(ctx.audit_log_path, job_id)
+    ]
+    assert actions == ["armed", "fired", "completed"]
+
+
+def test_fire_on_next_real_interval_week_also_fires(ctx):
+    armed = dispatch("arm", _biweekly_arm_payload(), sudo_user="alice", ctx=ctx)
+    job_id = armed["job_id"]
+    next_on_week = datetime(2030, 1, 21, 2, 0, tzinfo=timezone.utc)  # anchor + 2 weeks
+
+    result = dispatch(
+        "fire", {"job_id": job_id}, sudo_user="gnoc-service", ctx=ctx, now=next_on_week
+    )
+
+    assert result["status"] == "completed"
+
+
 def test_fire_second_call_for_same_occurrence_is_already_claimed(ctx):
     armed = dispatch(
         "arm",

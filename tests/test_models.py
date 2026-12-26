@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 from pydantic import ValidationError
@@ -227,6 +228,101 @@ def test_recurrence_monthly_rejects_weekdays():
             day_of_month=1,
             weekdays=["mon"],
         )
+
+
+# --- interval (docs/adr/0022, "every N weeks") -----------------------------
+
+
+def test_recurrence_weekly_interval_requires_start_date():
+    with pytest.raises(ValidationError, match="start_date is required"):
+        Recurrence(
+            frequency=RecurrenceFrequency.WEEKLY,
+            time="02:00",
+            timezone="UTC",
+            weekdays=["mon"],
+            interval=2,
+        )
+
+
+def test_recurrence_weekly_interval_valid_with_start_date():
+    rec = Recurrence(
+        frequency=RecurrenceFrequency.WEEKLY,
+        time="02:00",
+        timezone="UTC",
+        weekdays=["mon"],
+        interval=2,
+        start_date=_future(minutes=MIN_SCHEDULING_LEAD.seconds // 60 + 1),
+    )
+    assert rec.interval == 2
+
+
+def test_recurrence_interval_of_one_rejected():
+    with pytest.raises(ValidationError):
+        Recurrence(
+            frequency=RecurrenceFrequency.WEEKLY,
+            time="02:00",
+            timezone="UTC",
+            weekdays=["mon"],
+            interval=1,
+            start_date=_future(),
+        )
+
+
+def test_recurrence_interval_above_ceiling_rejected():
+    with pytest.raises(ValidationError):
+        Recurrence(
+            frequency=RecurrenceFrequency.WEEKLY,
+            time="02:00",
+            timezone="UTC",
+            weekdays=["mon"],
+            interval=53,
+            start_date=_future(),
+        )
+
+
+def test_recurrence_interval_upper_bound_accepted():
+    rec = Recurrence(
+        frequency=RecurrenceFrequency.WEEKLY,
+        time="02:00",
+        timezone="UTC",
+        weekdays=["mon"],
+        interval=52,
+        start_date=_future(),
+    )
+    assert rec.interval == 52
+
+
+def test_recurrence_daily_rejects_interval():
+    with pytest.raises(ValidationError, match="must not be set"):
+        _daily(interval=2, start_date=_future())
+
+
+def test_recurrence_monthly_rejects_interval():
+    with pytest.raises(ValidationError, match="must not be set"):
+        Recurrence(
+            frequency=RecurrenceFrequency.MONTHLY,
+            time="02:00",
+            timezone="UTC",
+            day_of_month=1,
+            interval=2,
+            start_date=_future(),
+        )
+
+
+def test_check_arm_constraints_naive_start_date_is_site_local_not_utc():
+    # docs/adr/0022 Design decision 2 - a naive start_date means
+    # wall-clock time AT THE RECURRENCE'S OWN SITE, not UTC. Misreading
+    # it as UTC would subtract America/New_York's several-hour offset
+    # from the real intended instant, pushing it into the past and
+    # wrongly rejecting a start_date that is actually a safe, lead-time-
+    # respecting choice.
+    tz = ZoneInfo("America/New_York")
+    now_site_local = datetime.now(timezone.utc).astimezone(tz)
+    naive_start = (now_site_local + MIN_SCHEDULING_LEAD + timedelta(minutes=5)).replace(
+        tzinfo=None
+    )
+    rec = _daily(timezone="America/New_York", start_date=naive_start)
+    check_arm_constraints(rec)  # must not raise
 
 
 def test_recurrence_end_date_after_start_date_valid():

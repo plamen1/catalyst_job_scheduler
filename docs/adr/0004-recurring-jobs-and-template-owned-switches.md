@@ -11,7 +11,10 @@
   `MANUAL`/`SCHEDULED` triggers this ADR describes as "unchanged"
   alongside the new `RECURRING` one were removed a few hours later;
   v1 is recurring-only. This ADR's own body is left as the original
-  record of what was true for the few hours it was.
+  record of what was true for the few hours it was. Further amended by
+  [ADR-0022](0022-weekly-recurrence-interval.md) (2026-12-26) — weekly
+  recurrence gains an `interval` field ("every N weeks"); this ADR's own
+  Decision 2 recurrence-model description is otherwise unchanged.
 - **Date:** 2026-12-02.
 - **Owner:** see README.md's own Owner section (TODO once assigned).
 

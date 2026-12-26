@@ -574,7 +574,7 @@ def draw_arm_pipeline():
 # ADR-0002's late-start guard and ADR-0013's post-and-poll completion check.
 # ---------------------------------------------------------------------------
 def draw_fire_pipeline():
-    fig, ax = new_fig(12.5, 17.1, (0, 12.5), (-1.1, 18.3))
+    fig, ax = new_fig(12.5, 20.5, (0, 12.5), (-4.9, 18.3))
     cx = 6.25
     y = 17.6
     start = box(
@@ -603,6 +603,29 @@ def draw_fire_pipeline():
         fontsize=7.4,
     )
     arrow(ax, left(status_chk), right(skipped), "no")
+    y -= 1.7
+    off_interval = diamond(
+        ax,
+        cx,
+        y,
+        6.4,
+        1.1,
+        "ADR-0022: weekly+interval set AND\nis_off_interval_week(now)?",
+        fontsize=7.4,
+    )
+    arrow(ax, bottom(status_chk), top(off_interval), "yes")
+    y -= 1.6
+    off_week_skip = box(
+        ax,
+        1.6,
+        y,
+        3.0,
+        0.9,
+        "off-interval week:\nreturn skipped,\nno audit write, no alert",
+        COLORS["na"],
+        fontsize=7.2,
+    )
+    arrow(ax, left(off_interval), right(off_week_skip), "yes")
     y -= 0.1
     resolve_occ = diamond(
         ax,
@@ -613,7 +636,7 @@ def draw_fire_pipeline():
         "resolve_occurrence(now, 5min tolerance)\nmatches an expected occurrence?",
         fontsize=7.6,
     )
-    arrow(ax, bottom(status_chk), top(resolve_occ), "yes")
+    arrow(ax, bottom(off_interval), top(resolve_occ), "no")
     y -= 2.3
     missed = box(
         ax,
@@ -756,7 +779,7 @@ def draw_fire_pipeline():
     legend(
         ax,
         0.1,
-        1.0,
+        -2.7,
         [
             ("Trigger", COLORS["start"]),
             ("Catalyst Center call", COLORS["cc"]),
@@ -769,7 +792,7 @@ def draw_fire_pipeline():
         dy=0.32,
     )
     fig.suptitle(
-        "Pipeline: fire (+ ADR-0002 late-start guard, ADR-0013 post-and-poll)",
+        "Pipeline: fire (+ ADR-0002 late-start guard, ADR-0013 post-and-poll, ADR-0022 interval)",
         fontsize=12.5,
         weight="bold",
         y=0.997,

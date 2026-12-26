@@ -485,6 +485,19 @@ def _handle_fire(
         return {"job_id": job_id, "status": "skipped", "reason": status}
 
     moment = now if now is not None else datetime.now(timezone.utc)
+
+    # docs/adr/0022 - a weekly recurrence with `interval` set still has
+    # systemd waking this path every week (Design decision 1: the
+    # interval is never encoded into OnCalendar=) - on an "off" week,
+    # that's an expected non-occurrence, not a missed real one. Checked
+    # BEFORE resolve_occurrence, which has no interval awareness of its
+    # own reason to reject this week: it would otherwise see no nearby
+    # candidate and record a spurious ACTION_MISSED/alert for a week
+    # nothing was ever scheduled to happen. No audit event, no alert -
+    # same no-op shape as the already-stopped check just above.
+    if sched_calendar.is_off_interval_week(request.recurrence, moment):
+        return {"job_id": job_id, "status": "skipped", "reason": "off_interval_week"}
+
     occurrence = sched_calendar.resolve_occurrence(
         request.recurrence, moment, FIRE_TOLERANCE
     )

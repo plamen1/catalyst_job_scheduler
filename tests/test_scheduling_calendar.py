@@ -6,6 +6,7 @@ from schema.models import Recurrence, RecurrenceFrequency
 from scheduling.calendar import (
     describe_recurrence,
     expected_occurrences,
+    is_off_interval_week,
     next_occurrence,
     occurrence_key,
     render_on_calendar,
@@ -25,6 +26,21 @@ def _weekly(**overrides):
         time="09:30",
         timezone="UTC",
         weekdays=["mon", "wed", "fri"],
+    )
+    base.update(overrides)
+    return Recurrence(**base)
+
+
+def _biweekly(**overrides):
+    # 2027-01-04 is a real, pinned Monday (confirmed via date.weekday())
+    # - the anchor for every interval test below.
+    base = dict(
+        frequency=RecurrenceFrequency.WEEKLY,
+        time="09:30",
+        timezone="UTC",
+        weekdays=["mon"],
+        interval=2,
+        start_date=datetime(2027, 1, 4, tzinfo=timezone.utc),
     )
     base.update(overrides)
     return Recurrence(**base)
@@ -63,6 +79,13 @@ def test_render_includes_non_utc_timezone_suffix():
     assert render_on_calendar(rec) == "*-*-* 02:00:00 America/New_York"
 
 
+def test_render_weekly_interval_is_identical_to_plain_weekly():
+    # docs/adr/0022 Design decision 1 - interval is never encoded into
+    # OnCalendar=; systemd keeps waking the service every week regardless.
+    rec = _biweekly()
+    assert render_on_calendar(rec) == "Mon *-*-* 09:30:00 UTC"
+
+
 # --- describe_recurrence (automation-design doc 17/ADR-0007) --------------
 
 
@@ -83,6 +106,22 @@ def test_describe_monthly():
 def test_describe_includes_non_utc_timezone():
     rec = _daily(timezone="America/New_York")
     assert describe_recurrence(rec) == "daily at 02:00 America/New_York"
+
+
+def test_describe_weekly_interval_includes_anchor_date():
+    # docs/adr/0022 - the anchor date isn't decorative: "every 2 weeks"
+    # alone doesn't say which weeks.
+    rec = _biweekly()
+    assert describe_recurrence(rec) == (
+        "every 2 weeks on Mon (from 2027-01-04) at 09:30 UTC"
+    )
+
+
+def test_describe_weekly_interval_three_weeks():
+    rec = _biweekly(interval=3, start_date=datetime(2027, 1, 4, tzinfo=timezone.utc))
+    assert describe_recurrence(rec) == (
+        "every 3 weeks on Mon (from 2027-01-04) at 09:30 UTC"
+    )
 
 
 # --- expected_occurrences --------------------------------------------------
@@ -148,6 +187,68 @@ def test_expected_occurrences_requires_aware_datetimes():
         )
 
 
+# --- interval (docs/adr/0022, "every N weeks") -----------------------------
+
+
+def test_expected_occurrences_interval_skips_off_weeks():
+    # Anchor Monday 2027-01-04, interval=2: in, off, in, off, in.
+    rec = _biweekly()
+    start = datetime(2027, 1, 1, tzinfo=timezone.utc)
+    end = datetime(2027, 2, 5, tzinfo=timezone.utc)
+    occurrences = expected_occurrences(rec, start, end)
+    assert [o.date().isoformat() for o in occurrences] == [
+        "2027-01-04",
+        "2027-01-18",
+        "2027-02-01",
+    ]
+
+
+def test_expected_occurrences_interval_three_weeks():
+    rec = _biweekly(interval=3)
+    start = datetime(2027, 1, 1, tzinfo=timezone.utc)
+    end = datetime(2027, 2, 20, tzinfo=timezone.utc)
+    occurrences = expected_occurrences(rec, start, end)
+    assert [o.date().isoformat() for o in occurrences] == [
+        "2027-01-04",
+        "2027-01-25",
+        "2027-02-15",
+    ]
+
+
+def test_expected_occurrences_naive_start_date_is_site_local_not_utc():
+    # The discriminating case advisor specified: a naive start_date must
+    # be read as midnight AT THE SITE (America/New_York), not midnight
+    # UTC. Misreading it as UTC shifts the anchor to the week of
+    # 2026-12-28 instead of 2027-01-04, flipping which weeks are "in".
+    rec = _biweekly(
+        timezone="America/New_York",
+        start_date=datetime(2027, 1, 4),  # naive
+    )
+    start = datetime(2027, 1, 1, tzinfo=timezone.utc)
+    end = datetime(2027, 1, 10, tzinfo=timezone.utc)  # before the next Monday
+    occurrences = expected_occurrences(rec, start, end)
+    # Misreading the naive start_date as UTC would anchor week 0 at
+    # 2026-12-28 instead (UTC midnight Jan 4 is 19:00 EST on Jan 3, a
+    # Sunday), making the REAL Jan 4 occurrence land on an off week and
+    # vanish from this exact window - this assertion fails under that bug.
+    assert [o.date().isoformat() for o in occurrences] == ["2027-01-04"]
+    assert occurrences[0].tzinfo.key == "America/New_York"
+
+
+def test_expected_occurrences_naive_start_date_is_site_local_asia_manila():
+    # Positive-offset-zone coverage alongside the New_York case above -
+    # a real site from this program's own timezone shortlist.
+    rec = _biweekly(
+        timezone="Asia/Manila",
+        start_date=datetime(2027, 1, 4),  # naive
+    )
+    start = datetime(2027, 1, 1, tzinfo=timezone.utc)
+    end = datetime(2027, 1, 10, tzinfo=timezone.utc)
+    occurrences = expected_occurrences(rec, start, end)
+    assert [o.date().isoformat() for o in occurrences] == ["2027-01-04"]
+    assert occurrences[0].tzinfo.key == "Asia/Manila"
+
+
 # --- next_occurrence --------------------------------------------------------
 
 
@@ -184,6 +285,76 @@ def test_next_occurrence_requires_aware_datetime():
     rec = _daily()
     with pytest.raises(ValueError):
         next_occurrence(rec, datetime(2026, 1, 1))
+
+
+def test_next_occurrence_wide_interval_still_finds_a_real_date():
+    # docs/adr/0022 - the fixed 40-day lookahead alone would return None
+    # here (one weekday, interval=52 -> 364 days between occurrences),
+    # which next_occurrence's own docstring defines as "already ended."
+    # This recurrence hasn't ended at all.
+    rec = _biweekly(interval=52)
+    after = datetime(2027, 1, 5, tzinfo=timezone.utc)  # just after the anchor Monday
+    nxt = next_occurrence(rec, after)
+    assert nxt is not None
+    assert nxt.date().isoformat() == "2028-01-03"  # anchor + 52 weeks
+
+
+def test_next_occurrence_far_future_start_date_is_still_found():
+    # docs/adr/0022 - window_start used to be bare `after`, so a
+    # start_date further out than the lookahead silently returned None
+    # too, even though the recurrence simply hasn't started yet.
+    rec = _biweekly(
+        start_date=datetime(2027, 6, 7, tzinfo=timezone.utc), interval=2
+    )  # 2027-06-07 is itself a Monday - the anchor and first occurrence
+    after = datetime(2027, 1, 1, tzinfo=timezone.utc)
+    nxt = next_occurrence(rec, after)
+    assert nxt is not None
+    assert nxt.date().isoformat() == "2027-06-07"
+
+
+# --- is_off_interval_week (docs/adr/0022) -----------------------------------
+
+
+def test_is_off_interval_week_true_on_off_week_matching_weekday():
+    rec = _biweekly()
+    off_week_monday = datetime(2027, 1, 11, 9, 30, tzinfo=timezone.utc)
+    assert is_off_interval_week(rec, off_week_monday) is True
+
+
+def test_is_off_interval_week_false_on_real_occurrence():
+    rec = _biweekly()
+    on_week_monday = datetime(2027, 1, 4, 9, 30, tzinfo=timezone.utc)
+    assert is_off_interval_week(rec, on_week_monday) is False
+
+
+def test_is_off_interval_week_false_on_wrong_weekday():
+    rec = _biweekly()
+    wrong_weekday = datetime(2027, 1, 12, 9, 30, tzinfo=timezone.utc)  # a Tuesday
+    assert is_off_interval_week(rec, wrong_weekday) is False
+
+
+def test_is_off_interval_week_ignores_time_of_day_on_a_late_fire_attempt():
+    # The whole point of this being day-based, not tolerance-based: a
+    # fire attempt hours late on an off week must still read as "off
+    # week," never fall through to being treated as a missed real
+    # occurrence.
+    rec = _biweekly()
+    very_late = datetime(2027, 1, 11, 23, 59, tzinfo=timezone.utc)
+    assert is_off_interval_week(rec, very_late) is True
+
+
+def test_is_off_interval_week_false_for_plain_weekly_no_interval():
+    rec = _weekly(weekdays=["mon"])
+    any_monday = datetime(2026, 1, 5, 9, 30, tzinfo=timezone.utc)
+    assert is_off_interval_week(rec, any_monday) is False
+
+
+def test_is_off_interval_week_false_for_daily():
+    rec = _daily()
+    assert (
+        is_off_interval_week(rec, datetime(2026, 1, 1, 2, 0, tzinfo=timezone.utc))
+        is False
+    )
 
 
 # --- expected_occurrences fails loud on a runaway window -------------------
