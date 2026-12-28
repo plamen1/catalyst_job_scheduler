@@ -808,6 +808,31 @@ whose real-host mechanics would need separate verification. See
 [`docs/pipelines/missed-job-sweep.md`](docs/pipelines/missed-job-sweep.md)
 for the full flow.
 
+**8. Activate the pre-commit hook — the FINAL step, run last, after
+   every doc/pipeline/diagram above is already in place** (automation-
+   design [doc 11 §11.2 step 8](https://github.com/plamen1/automation-design/blob/main/docs/11-project-template.md#112-build-order):
+   version-control hygiene comes after documentation in the build
+   order, not before). `.pre-commit-config.yaml`/`.secrets.baseline`
+   existing in this repo does nothing on their own — the git hook only
+   actually runs on a commit in a clone where this has been executed:
+
+```bash
+./scripts/setup-python-env.sh
+```
+
+   Run this in **every clone that will ever commit to this repo**,
+   including whichever checkout is used to push the tag `deploy.sh`
+   pulls onto the automation VM — not just a one-time laptop setup
+   step. It installs `requirements-dev.txt` (`pytest`/`black`/`mypy`/
+   `bandit`/`detect-secrets`/etc.) into this repo's own `.venv` and runs
+   `pre-commit install`, registering the hook at `.git/hooks/pre-commit`.
+   **Status**: activated on this tool's own dev clone 2026-12-25 (2
+   `detect-secrets` findings reviewed, both confirmed false positives —
+   see `docs/ROADMAP.md`'s T1 entry); **not yet run on the real
+   automation VM checkout** — do this before or alongside the next
+   `scripts/deploy.sh` run there, same "flag it, don't claim it"
+   real-host-verification rule as every other M7 item above.
+
 ## Inputs
 
 Mirrors `schema/models.py`'s `JobRequest` — see that file for the
