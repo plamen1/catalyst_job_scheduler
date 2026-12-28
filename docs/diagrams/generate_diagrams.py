@@ -574,7 +574,7 @@ def draw_arm_pipeline():
 # ADR-0002's late-start guard and ADR-0013's post-and-poll completion check.
 # ---------------------------------------------------------------------------
 def draw_fire_pipeline():
-    fig, ax = new_fig(12.5, 20.5, (0, 12.5), (-4.9, 18.3))
+    fig, ax = new_fig(12.5, 21.0, (0, 12.5), (-5.25, 18.3))
     cx = 6.25
     y = 17.6
     start = box(
@@ -684,7 +684,7 @@ def draw_fire_pipeline():
         fontsize=7.8,
     )
     arrow(ax, bottom(claim), top(fired), "won")
-    y -= 1.75
+    y -= 2.1
     deploy = box(
         ax,
         cx,
@@ -779,7 +779,7 @@ def draw_fire_pipeline():
     legend(
         ax,
         0.1,
-        -2.7,
+        -3.05,
         [
             ("Trigger", COLORS["start"]),
             ("Device-system call", COLORS["cc"]),
