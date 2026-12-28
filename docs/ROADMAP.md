@@ -1691,9 +1691,19 @@ this stage — left as a stub per doc 10 §10.4.
       tool owner, not something done from here (see "Automation VM
       access" in the standing conventions this program already
       follows).
-- [x] `.pre-commit-config.yaml` + `.secrets.baseline` committed
-      (2026-10-28) — **hook not yet activated anywhere**; see the T1
-      item above, this exact gap is why it's called out twice.
+- [ ] `.pre-commit-config.yaml` + `.secrets.baseline` committed
+      (2026-10-28), hook **activated on this tool's own dev clone**
+      2026-12-25 by actually running `scripts/setup-python-env.sh` (see
+      the T1 item above) — **still not run on the real automation VM
+      checkout**, the one clone `deploy.sh` actually pulls tags into.
+      README.md's own "Service / deploy" walkthrough now has this as an
+      explicit, final step 8 (2026-12-28) with the literal command:
+      ```bash
+      ./scripts/setup-python-env.sh
+      ```
+      Run it there before or alongside the next `deploy.sh` run — this
+      is the one still-open action in this checklist, not a closed
+      item; left unchecked until that real-host run is confirmed.
 - [x] `.gitignore` for vault password files and runtime artifacts.
 
 ---
