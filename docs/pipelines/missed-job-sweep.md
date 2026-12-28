@@ -1,73 +1,69 @@
-# Pipeline: missed-job sweep (ADR-0015) — alert only
+# Pipeline: missed-job sweep
 
-## What it does
+## Purpose
 
-Every 5 minutes, `catalyst-job-missed-sweep.timer` runs `_handle_sweep`
-as `gnoc-service`, no `sudo`. For every job this tool knows about, it
-finds any expected occurrence with **no matching audit outcome at
-all** (the VM was down, the timer unit was never installed, a stale/
-rotated master credential, etc.) and alerts exactly once via Webex,
-then writes its own **keyed** `missed` record (`occurrence_time` set)
-so the same gap is never re-alerted on a later tick.
+Catches any scheduled run that the fire pipeline's own per-job timer
+never actually attempted at all — for example because the system was
+down, or the job's own schedule was never installed — and raises
+exactly one alert for it, so a run that silently never happened
+doesn't go unnoticed.
 
-**2026-12-25, tool-owner scoping call: this is the entire scope of
-this pipeline, not a placeholder for more.** The sweep never acts
-against a missed job beyond sending this one Webex message — no retry,
-no auto-stop, no catch-up fire ([ADR-0002](../adr/0002-no-catchup-firing-on-missed-window.md)
-unchanged). Real-host confirmation of this verb is not being pursued
-as a tracked ROADMAP blocker, because there is no further remediation
-behavior whose real-host mechanics would need separate verification —
-only the one alert call, which the same Webex plumbing `arm`/`stop`/
-`fire` already exercise.
+## Scope
 
-## Execution flow
+- Covers detection and a single alert only. Scoping decision
+  (2026-12-25): this is the entire scope of this check, not a
+  placeholder for more — it never takes any further action on a
+  missed job (no retry, no automatically stopping it, no running it
+  late).
+- Does not duplicate [fire](fire.md)'s own "missed" record for a
+  late-but-still-attempted run — it only catches a run that was never
+  attempted at all.
+- Never re-alerts for the same missed run twice, even if the alert
+  itself failed to send the first time.
+
+## Operation
 
 ![Pipeline: missed-job sweep - watermark, per-job clamp, expected-occurrence check, alert, save](../images/sweep-pipeline-flow.png)
 
 *Source: [`docs/diagrams/generate_diagrams.py`](../diagrams/generate_diagrams.py) (function `draw_sweep_pipeline`).*
 
-### Watermark
+1. Runs on a fixed, frequent schedule (every 5 minutes), independent of
+   any individual job's own timer.
+2. Picks up from where it last left off, and only looks as far forward
+   as a scheduled run would reasonably be expected to have already
+   been attempted — allowing a little slack for a run that's only
+   slightly late, since that's still normal.
+3. For each job, only considers the window of time the job was
+   actually turned on for — a job can never have "missed" a run from
+   before it existed or after it was stopped.
+4. For each run expected in that window, checks whether anything at
+   all was recorded for it. If something was — success, failure, or an
+   intentional skip — that run is already accounted for and is left
+   alone.
+5. For any run with nothing recorded at all, sends one alert and
+   records that this run was missed, so it is never flagged again
+   later — even if the alert itself failed to go out.
+6. Moves its own "checked up to here" marker forward, even if some
+   individual job's check failed along the way — one job's problem
+   doesn't stop every other job from being checked this same pass.
 
-`watermark.load_watermark()` — `window_start` is the last point this
-tool swept up to. `window_end = now - SWEEP_GRACE_PERIOD`
-(`FIRE_TOLERANCE` (5min) + a 5-minute buffer for the sweep's own
-cadence to actually observe the outcome before alerting on it) — an
-occurrence can legitimately still fire up to `FIRE_TOLERANCE` late, so
-the sweep must wait at least that long.
+## Execution
 
-### Per-job clamp
+Runs automatically on a fixed schedule, under this tool's own
+dedicated service identity — no person runs this step, and no
+individual job's own schedule controls when this check runs.
 
-For every job, clamp the window to
-`[max(window_start, armed_at), min(window_end, stopped_at/expired_at)]`
-— a job can never have missed an occurrence that fell before it was
-even armed, or after it was stopped/expired. One `try`/`except` per
-job: a corrupt job file or an unparseable audit timestamp never takes
-down any other job's own check this same tick.
+## End states
 
-### Expected-occurrence check
+| Outcome | What you'd actually see | What it means |
+|---|---|---|
+| Nothing (most runs) | No alert | Normal — every expected run for every job had something already recorded for it |
+| Missed-run alert | One alert naming the job and the run that was never attempted | A scheduled run for that job never happened at all — the system may have been down, or the job's own schedule was never actually turned on. Needs a person to look into why; this run will not be made up automatically. |
 
-`scheduling.calendar.expected_occurrences()` — the same rule `fire`'s
-own late-start guard uses, so the two paths can never disagree on what
-"the same occurrence" means. For each expected occurrence already not
-present in `audit_log.occurrence_times_with_outcome()`: alert, then
-write `missed` (keyed) — **regardless of whether the alert itself
-succeeded.** Dedup must hold even when Webex is down; a failed alert
-surfaces in the returned `errors[]` list, never retried.
+---
 
-### Watermark save
+### Technical references
 
-`watermark.save_watermark(window_end)` — advances even on a
-partial-error tick (one job's failure doesn't block every other job's
-progress from being recorded).
-
-## What this does NOT do
-
-- No remediation action of any kind beyond the one Webex message — no
-  retry, no auto-stop, no catch-up fire.
-- Never re-alerts an occurrence once `missed` has been written for its
-  `occurrence_key`, even if the underlying Webex post itself failed.
-- Does not detect a job whose generated timer unit was never installed
-  at all in the first place (a day-one `arm` bug, since fixed,
-  2026-12-24) any differently than a VM outage — both show up as "no
-  matching audit outcome," which is exactly the condition this sweep
-  is built to catch, by design.
+[ADR-0015](../adr/0015-missed-job-sweep-and-webex-only-notifier.md)
+(this check's own design), [ADR-0002](../adr/0002-no-catchup-firing-on-missed-window.md)
+(the late-start guard it complements).
