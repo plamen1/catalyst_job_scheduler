@@ -435,7 +435,7 @@ def draw_arm_pipeline():
         y,
         8.6,
         0.8,
-        "Human: netauto catalyst_job arm --catalyst-center ... --template-id ...",
+        "Network engineer: arm a new job",
         COLORS["start"],
         weight="bold",
         fontsize=8.4,
@@ -447,7 +447,7 @@ def draw_arm_pipeline():
         y,
         8.6,
         0.9,
-        '_resolve_catalyst_job_target(): calls preview via run_capture()\nshows "This will target device: X (template)" (docs/adr/0020)',
+        "Look up which real device this would target,\nand show it before asking to confirm",
         COLORS["bridge"],
         fontsize=7.8,
     )
@@ -459,7 +459,7 @@ def draw_arm_pipeline():
         y,
         6.6,
         1.3,
-        "Confirm: \"Arm template 'X' on device 'Y' (dc)\nto run ..., indefinitely until stopped?\"",
+        "Confirm: arm this job on the shown\ndevice, running on this schedule\nuntil stopped?",
         fontsize=7.8,
     )
     arrow(ax, bottom(preview), top(confirm))
@@ -470,7 +470,7 @@ def draw_arm_pipeline():
         y,
         3.0,
         0.8,
-        "declined / --yes omitted\nexit, nothing created",
+        "Declined:\nnothing created",
         COLORS["fail"],
         fontsize=7.6,
     )
@@ -482,7 +482,7 @@ def draw_arm_pipeline():
         y - 1.0,
         8.6,
         0.7,
-        "sudo -u root helper arm --request '<JobRequest JSON>'",
+        "Hand off the confirmed request with elevated access",
         COLORS["na"],
         fontsize=7.8,
     )
@@ -494,7 +494,7 @@ def draw_arm_pipeline():
         y,
         8.6,
         0.8,
-        "_handle_arm: pydantic JobRequest(**payload, requester=$SUDO_USER)",
+        "Check the request is valid, and record who asked for it",
         COLORS["helper"],
         fontsize=7.8,
     )
@@ -506,7 +506,7 @@ def draw_arm_pipeline():
         y,
         8.6,
         1.0,
-        "cc_client.resolve_target_device() (docs/adr/0011) - reject now\nif no/ambiguous tag, or zero/multiple online devices",
+        "Resolve the target device again, independently -\nreject now if it doesn't resolve to exactly one device",
         COLORS["guard"],
         fontsize=7.8,
     )
@@ -518,7 +518,7 @@ def draw_arm_pipeline():
         y,
         8.6,
         1.0,
-        "store.create_job(): writes var/jobs/<job_id>.json (atomic),\nappends ARMED to audit_log.jsonl with resolved_device/template_name",
+        "Write the job's own record,\nincluding which device it targets",
         COLORS["data"],
         fontsize=7.6,
     )
@@ -530,7 +530,7 @@ def draw_arm_pipeline():
         y,
         8.6,
         0.9,
-        "unit_install.write_job_units() + enable_job_timer()\n(.timer + .service under /etc/systemd/system, enabled --now)",
+        "Install and switch on the job's own schedule",
         COLORS["helper"],
         fontsize=7.6,
     )
@@ -542,7 +542,7 @@ def draw_arm_pipeline():
         y,
         8.6,
         0.7,
-        "webex_notify.send_armed_alert() (best-effort, notify_actions-gated)",
+        "Send a confirmation notification",
         COLORS["data"],
         fontsize=7.8,
     )
@@ -554,10 +554,10 @@ def draw_arm_pipeline():
         2.0,
         [
             ("Human / confirmation", COLORS["start"]),
-            ("netauto reshape / sudo boundary", COLORS["bridge"]),
-            ("helper verb logic", COLORS["helper"]),
+            ("Operator-facing step", COLORS["bridge"]),
+            ("Internal processing step", COLORS["helper"]),
             ("Guardrail", COLORS["guard"]),
-            ("Audit / notify artifact", COLORS["data"]),
+            ("Record / notification", COLORS["data"]),
             ("Abort, nothing created", COLORS["fail"]),
         ],
         fontsize=7.2,
@@ -583,13 +583,13 @@ def draw_fire_pipeline():
         y,
         8.0,
         0.7,
-        "catalyst-job-<job_id>.timer fires -> .service\n(runs as gnoc-service, no sudo)",
+        "Job's own scheduled timer fires\n(runs automatically, no person involved)",
         COLORS["start"],
         weight="bold",
         fontsize=8.2,
     )
     y -= 1.25
-    status_chk = diamond(ax, cx, y, 5.6, 1.1, "job_status == active?", fontsize=8.0)
+    status_chk = diamond(ax, cx, y, 5.6, 1.1, "Is the job still active?", fontsize=8.0)
     arrow(ax, bottom(start), top(status_chk))
     y -= 1.7
     skipped = box(
@@ -598,7 +598,7 @@ def draw_fire_pipeline():
         y,
         2.8,
         0.8,
-        "stopped/expired:\nreturn skipped,\nno audit write",
+        "Already stopped/expired:\ndo nothing, no alert",
         COLORS["na"],
         fontsize=7.4,
     )
@@ -610,7 +610,7 @@ def draw_fire_pipeline():
         y,
         6.4,
         1.1,
-        "ADR-0022: weekly+interval set AND\nis_off_interval_week(now)?",
+        "Is this an off-week for a\nbiweekly/less-often job?",
         fontsize=7.4,
     )
     arrow(ax, bottom(status_chk), top(off_interval), "yes")
@@ -621,7 +621,7 @@ def draw_fire_pipeline():
         y,
         3.0,
         0.9,
-        "off-interval week:\nreturn skipped,\nno audit write, no alert",
+        "Off-interval week:\ndo nothing, no alert",
         COLORS["na"],
         fontsize=7.2,
     )
@@ -633,7 +633,7 @@ def draw_fire_pipeline():
         y - 1.0,
         6.4,
         1.2,
-        "resolve_occurrence(now, 5min tolerance)\nmatches an expected occurrence?",
+        "Does this match a real scheduled time\n(a little slack allowed)?",
         fontsize=7.6,
     )
     arrow(ax, bottom(off_interval), top(resolve_occ), "no")
@@ -644,7 +644,7 @@ def draw_fire_pipeline():
         y,
         3.0,
         1.0,
-        "ADR-0002 late-start guard:\nwrite MISSED (unkeyed),\nno Webex from this path",
+        "Too late to run on time:\nrecord as missed,\nnever run late as catch-up",
         COLORS["fail"],
         fontsize=7.2,
     )
@@ -656,7 +656,7 @@ def draw_fire_pipeline():
         y - 1.1,
         6.0,
         1.1,
-        "claims.claim_occurrence()\n(job_id, occurrence_time) won?",
+        "Is this the first attempt to\nclaim this scheduled run?",
         fontsize=7.6,
     )
     arrow(ax, bottom(resolve_occ), top(claim), "yes")
@@ -667,7 +667,7 @@ def draw_fire_pipeline():
         y,
         3.0,
         0.8,
-        "already_claimed:\nreturn, no 2nd write",
+        "Already handled:\ndo nothing further",
         COLORS["na"],
         fontsize=7.4,
     )
@@ -679,7 +679,7 @@ def draw_fire_pipeline():
         y - 1.0,
         6.6,
         0.7,
-        "write FIRED (occurrence_time, fired_by=gnoc-service)",
+        "Record that the job has started",
         COLORS["data"],
         fontsize=7.8,
     )
@@ -691,7 +691,7 @@ def draw_fire_pipeline():
         y,
         7.2,
         0.9,
-        "cc_client.deploy(): resolve_target_device() again ->\nauth -> template params -> POST deploy (forcePushTemplate=true)",
+        "Re-confirm the target device,\nthen push the configured change",
         COLORS["cc"],
         fontsize=7.6,
     )
@@ -703,7 +703,7 @@ def draw_fire_pipeline():
         y,
         7.2,
         0.9,
-        "_poll_deployment_status(): GET status every 2s, up to 30x,\nuntil SUCCESS/FAILURE (ADR-0013 - a 200 POST is not completion)",
+        "Wait for, and read, the device's own report -\naccepted is not the same as completed",
         COLORS["cc"],
         fontsize=7.4,
     )
@@ -715,7 +715,7 @@ def draw_fire_pipeline():
         y,
         6.4,
         1.2,
-        "auth rejected | target rejected |\nother exception | SUCCESS | else",
+        "What was the result?",
         fontsize=7.2,
     )
     arrow(ax, bottom(poll), top(outcome))
@@ -726,7 +726,7 @@ def draw_fire_pipeline():
         y,
         2.5,
         1.0,
-        "CREDENTIAL_INVALID\n(ADR-0006 #8, no retry)",
+        "Credential rejected\n(no retry)",
         COLORS["fail"],
         fontsize=6.8,
     )
@@ -736,7 +736,7 @@ def draw_fire_pipeline():
         y,
         2.5,
         1.0,
-        "REJECTED\n(TargetResolutionRejected,\nguard named)",
+        "Target device could\nnot be resolved",
         COLORS["fail"],
         fontsize=6.6,
     )
@@ -746,7 +746,7 @@ def draw_fire_pipeline():
         y,
         2.5,
         1.0,
-        "FAILED\n(bare except, or\nnon-SUCCESS terminal)",
+        "Push failed, or\nnot confirmed in time",
         COLORS["fail"],
         fontsize=6.8,
     )
@@ -756,7 +756,7 @@ def draw_fire_pipeline():
         y,
         2.6,
         1.0,
-        "COMPLETED\n(confirmed SUCCESS,\ndeployment_id recorded)",
+        "Push confirmed\nsuccessful",
         COLORS["ok"],
         fontsize=6.8,
     )
@@ -769,7 +769,7 @@ def draw_fire_pipeline():
         y,
         9.0,
         0.8,
-        "Every outcome: audit_log.jsonl event + send_fire_outcome_alert() (Webex, best-effort)",
+        "Every outcome is recorded, and a notification is sent",
         COLORS["data"],
         fontsize=7.6,
     )
@@ -782,17 +782,17 @@ def draw_fire_pipeline():
         -2.7,
         [
             ("Trigger", COLORS["start"]),
-            ("Catalyst Center call", COLORS["cc"]),
+            ("Device-system call", COLORS["cc"]),
             ("Terminal failure", COLORS["fail"]),
             ("Terminal success", COLORS["ok"]),
-            ("No-op / non-event", COLORS["na"]),
-            ("Audit / notify artifact", COLORS["data"]),
+            ("Nothing happens", COLORS["na"]),
+            ("Record / notification", COLORS["data"]),
         ],
         fontsize=7.0,
         dy=0.32,
     )
     fig.suptitle(
-        "Pipeline: fire (+ ADR-0002 late-start guard, ADR-0013 post-and-poll, ADR-0022 interval)",
+        "Pipeline: fire - scheduled device push and confirmation",
         fontsize=12.5,
         weight="bold",
         y=0.997,
@@ -815,7 +815,7 @@ def draw_stop_pipeline():
         y,
         8.0,
         0.8,
-        'Human: netauto catalyst_job stop\n(checkbox picker, no "stop ALL?" prompt)',
+        "Network engineer: stop one or more running jobs",
         COLORS["start"],
         weight="bold",
         fontsize=8.2,
@@ -827,7 +827,7 @@ def draw_stop_pipeline():
         y,
         8.0,
         0.7,
-        "sudo -u root helper stop <job_id> [who]",
+        "Hand off the stop request with elevated access",
         COLORS["na"],
         fontsize=7.8,
     )
@@ -839,7 +839,7 @@ def draw_stop_pipeline():
         y,
         8.0,
         0.7,
-        "store.load_job(job_id) - no such job -> clean error, no crash",
+        "Look up the job - unknown job: clean error",
         COLORS["helper"],
         fontsize=7.8,
     )
@@ -851,7 +851,7 @@ def draw_stop_pipeline():
         y,
         8.0,
         0.9,
-        "append STOPPED: requester (arm-time) + stopped_by (this call) +\nresolved_device/template_name (arm-time snapshot, no new CC call)",
+        "Record that the job is stopped, and who stopped it",
         COLORS["data"],
         fontsize=7.4,
     )
@@ -863,7 +863,7 @@ def draw_stop_pipeline():
         y,
         8.0,
         0.8,
-        "unit_install.disable_and_remove_job_timer()\n(2026-12-24 fix: unit no longer lingers after stop)",
+        "Switch off and remove the job's own schedule",
         COLORS["helper"],
         fontsize=7.6,
     )
@@ -875,7 +875,7 @@ def draw_stop_pipeline():
         y,
         8.0,
         0.7,
-        "webex_notify.send_stopped_alert() (best-effort)",
+        "Send a confirmation notification",
         COLORS["data"],
         fontsize=7.8,
     )
@@ -887,7 +887,7 @@ def draw_stop_pipeline():
         y - 1.4,
         9.0,
         0.9,
-        "Stop is logically final the moment STOPPED is written - a later fire() still checks job_status()\nitself and refuses, even if unit teardown above somehow failed.",
+        "The job is final the moment it's recorded as stopped - it will never run again,\neven if the schedule cleanup above somehow fails.",
         COLORS["na"],
         fontsize=7.6,
     )
@@ -897,9 +897,9 @@ def draw_stop_pipeline():
         0.1,
         2.1,
         [
-            ("Trigger / sudo boundary", COLORS["start"]),
-            ("helper verb logic", COLORS["helper"]),
-            ("Audit / notify artifact", COLORS["data"]),
+            ("Operator-facing step", COLORS["start"]),
+            ("Internal processing step", COLORS["helper"]),
+            ("Record / notification", COLORS["data"]),
         ],
         fontsize=7.2,
         dy=0.34,
@@ -924,7 +924,7 @@ def draw_sweep_pipeline():
         y,
         8.2,
         0.7,
-        "catalyst-job-missed-sweep.timer fires (every 5 min, gnoc-service)",
+        "Runs automatically every 5 minutes",
         COLORS["start"],
         weight="bold",
         fontsize=8.2,
@@ -936,7 +936,7 @@ def draw_sweep_pipeline():
         y,
         8.2,
         0.8,
-        "load_watermark(): window_start = last swept-to point\nwindow_end = now - SWEEP_GRACE_PERIOD (FIRE_TOLERANCE + 5min)",
+        "Pick up from where the last check left off,\nwith a little slack for a run that's only slightly late",
         COLORS["data"],
         fontsize=7.6,
     )
@@ -948,7 +948,7 @@ def draw_sweep_pipeline():
         y,
         8.2,
         0.7,
-        "for every job_id in var/jobs/ (one try/except each - no job's\nown failure stops any other job's check this tick)",
+        "Check every known job - one job's problem\ndoesn't stop the others from being checked",
         COLORS["helper"],
         fontsize=7.4,
     )
@@ -960,7 +960,7 @@ def draw_sweep_pipeline():
         y,
         8.2,
         0.9,
-        "clamp window to [max(start, armed_at), min(end, stopped/expired_at)]\n(never alert on an occurrence that could not have fired)",
+        "Only consider the time each job was actually\nturned on for",
         COLORS["guard"],
         fontsize=7.4,
     )
@@ -972,7 +972,7 @@ def draw_sweep_pipeline():
         y,
         8.2,
         0.7,
-        "expected_occurrences() (same calendar.py rule fire() uses)",
+        "List the runs expected in that window",
         COLORS["helper"],
         fontsize=7.8,
     )
@@ -984,13 +984,13 @@ def draw_sweep_pipeline():
         y,
         6.8,
         1.2,
-        "occurrence_key already has\nANY outcome in audit_log.jsonl?",
+        "Was anything at all\nrecorded for this run?",
         fontsize=7.6,
     )
     arrow(ax, bottom(expected), top(check))
     y -= 1.9
     has = box(
-        ax, 1.7, y, 2.8, 0.8, "yes: already\nhandled, skip", COLORS["na"], fontsize=7.4
+        ax, 1.7, y, 2.8, 0.8, "Already\naccounted for", COLORS["na"], fontsize=7.4
     )
     arrow(ax, left(check), right(has), "yes")
     y -= 0.1
@@ -1000,7 +1000,7 @@ def draw_sweep_pipeline():
         y - 1.0,
         7.4,
         0.9,
-        "send_missed_job_alert() (ONE Webex message)\nthen write MISSED (keyed, occurrence_time set) regardless of alert outcome",
+        "Send one alert, and record this run as missed\nso it's never flagged again",
         COLORS["fail"],
         fontsize=7.4,
     )
@@ -1012,7 +1012,7 @@ def draw_sweep_pipeline():
         y,
         8.2,
         0.7,
-        "save_watermark(window_end) - advances even on a partial-error tick",
+        "Move the 'checked up to here' marker forward",
         COLORS["data"],
         fontsize=7.8,
     )
@@ -1024,9 +1024,8 @@ def draw_sweep_pipeline():
         y - 1.5,
         9.4,
         1.1,
-        "No remediation action of any kind beyond this one Webex message - no retry, no auto-stop, no catch-up fire\n"
-        "(ADR-0002). Dedup is permanent: once MISSED is written for an occurrence_key, it is never re-alerted,\n"
-        "even if the underlying Webex post itself failed (errors[] surfaces that, not a retry).",
+        "No action beyond this one alert - no retry, no automatically stopping the job, no running it late.\n"
+        "A missed run is never flagged twice, even if the alert itself failed to send the first time.",
         COLORS["na"],
         fontsize=7.6,
     )
@@ -1037,16 +1036,16 @@ def draw_sweep_pipeline():
         1.9,
         [
             ("Trigger", COLORS["start"]),
-            ("helper verb logic", COLORS["helper"]),
-            ("Guardrail / clamp", COLORS["guard"]),
-            ("Alert (terminal for this occurrence)", COLORS["fail"]),
-            ("Audit / watermark artifact", COLORS["data"]),
+            ("Internal processing step", COLORS["helper"]),
+            ("Boundary check", COLORS["guard"]),
+            ("Alert (final for this run)", COLORS["fail"]),
+            ("Record / progress marker", COLORS["data"]),
         ],
         fontsize=7.0,
         dy=0.32,
     )
     fig.suptitle(
-        "Pipeline: missed-job sweep (ADR-0015) - alert only",
+        "Pipeline: missed-job sweep - alert only",
         fontsize=12.5,
         weight="bold",
         y=0.996,
@@ -1069,7 +1068,7 @@ def draw_refresh_registry_pipeline():
         y,
         8.0,
         0.7,
-        "catalyst-job-registry-refresh.timer fires daily (root, no sudo needed)",
+        "Runs automatically once a day",
         COLORS["start"],
         weight="bold",
         fontsize=8.0,
@@ -1081,13 +1080,13 @@ def draw_refresh_registry_pipeline():
         y,
         8.0,
         0.8,
-        "netbox_registry.fetch_registry_from_netbox()\n(ansible-inventory against role: net-catalyst-center, ADR-0009)",
+        "Pull the current list of device systems\nfrom the source of truth",
         COLORS["cc"],
         fontsize=7.6,
     )
     arrow(ax, bottom(start), top(fetch))
     y -= 1.5
-    err = diamond(ax, cx, y, 6.4, 1.1, "NetboxRefreshError?", fontsize=8.0)
+    err = diamond(ax, cx, y, 6.4, 1.1, "Did the pull fail?", fontsize=8.0)
     arrow(ax, bottom(fetch), top(err))
     y -= 1.7
     fail = box(
@@ -1096,7 +1095,7 @@ def draw_refresh_registry_pipeline():
         y,
         3.0,
         0.9,
-        "fail loud, write NOTHING -\nexisting registry file\nuntouched",
+        "Stop here - the existing\nlist is left untouched",
         COLORS["fail"],
         fontsize=7.4,
     )
@@ -1108,7 +1107,7 @@ def draw_refresh_registry_pipeline():
         y - 1.0,
         8.0,
         0.8,
-        "diff old vs. new keys: added / removed / changed base_url",
+        "Work out what was added, removed, or changed",
         COLORS["helper"],
         fontsize=7.8,
     )
@@ -1120,7 +1119,7 @@ def draw_refresh_registry_pipeline():
         y,
         8.0,
         0.8,
-        "overwrite config/catalyst_centers.json (adopt-and-notify -\na changed base_url for a known key applies immediately)",
+        "Replace the stored list -\nany change takes effect immediately",
         COLORS["data"],
         fontsize=7.4,
     )
@@ -1132,7 +1131,7 @@ def draw_refresh_registry_pipeline():
         y - 1.6,
         9.0,
         0.9,
-        "No Webex/audit forwarding yet for this verb's own summary (tracked in docs/ROADMAP.md) -\nthe returned added/removed/changed/total is today's only \"notice\" of a registry change.",
+        "No alert is raised for this check's own outcome yet (tracked as a known gap) -\na summary of what changed is the only record today.",
         COLORS["na"],
         fontsize=7.4,
     )
@@ -1143,16 +1142,19 @@ def draw_refresh_registry_pipeline():
         2.9,
         [
             ("Trigger", COLORS["start"]),
-            ("NetBox lookup", COLORS["cc"]),
-            ("helper verb logic", COLORS["helper"]),
-            ("Data artifact", COLORS["data"]),
-            ("Fail-loud, no write", COLORS["fail"]),
+            ("Source-of-truth lookup", COLORS["cc"]),
+            ("Internal processing step", COLORS["helper"]),
+            ("Stored record", COLORS["data"]),
+            ("Stops, nothing changed", COLORS["fail"]),
         ],
         fontsize=7.0,
         dy=0.32,
     )
     fig.suptitle(
-        "Pipeline: refresh-registry (ADR-0009)", fontsize=13, weight="bold", y=0.994
+        "Pipeline: refresh-registry - keep the device-system list current",
+        fontsize=13,
+        weight="bold",
+        y=0.994,
     )
     fig.tight_layout()
     fig.savefig(os.path.join(OUT_DIR, "refresh-registry-pipeline-flow.png"), dpi=170)
@@ -1165,43 +1167,43 @@ def draw_refresh_registry_pipeline():
 # ---------------------------------------------------------------------------
 def draw_guardrail_table():
     fig, ax = new_fig(14, 9.5, (0, 14), (0, 9.5))
-    headers = ["Guardrail", "Fires when", "Fail-open / closed", "Known gap"]
+    headers = ["Guardrail", "Fires when", "What it does", "Known gap"]
     rows = [
         [
-            "Pydantic JobRequest\nvalidation",
-            "arm time, before any\nside effect",
-            "closed - invalid\nrequest never creates\na job",
-            "none - this is the one\nguardrail already proven\nend to end",
+            "Request validation",
+            "Every time a job is\narmed, before anything\nis created",
+            "Closed - an invalid\nrequest never creates\na job",
+            "None - this is the one\ncheck already proven\nthoroughly",
         ],
         [
-            "Catalyst Center instance\nmust exist in registry\n(ADR-0007)",
-            "arm/list-templates/\npreview/status/fire",
-            "closed - unknown\nkey, clean HelperError",
-            "fire catches this\nseparately (configuration_\nerror, not a bare abort)",
+            "Device-system registry\ncheck",
+            "Several commands,\nincluding arming and\nfiring a job",
+            "Closed - unrecognized\ndevice system, clean\nerror",
+            "Firing handles this\nslightly differently -\nreported as a setup\nproblem, not a bare\nfailure",
         ],
         [
-            "Exactly one tag, exactly\none online device\n(ADR-0011)",
-            "arm time (validate) AND\nfire/deploy time (real)",
-            "closed - 4 named\nguards, never guesses",
-            "hardcoded to ONE device;\nre-verified live 2026-12-25,\nholds for every template",
+            "Exactly-one-device\nresolution",
+            "Arm time, and again,\nindependently, at fire\ntime",
+            "Closed - four distinct,\nnamed reasons for\nrejecting; never guesses",
+            "Hardcoded to exactly one\ndevice; re-checked live\n2026-12-25, holds today",
         ],
         [
-            "Deploy confirmed via\nstatus poll, not POST\nalone (ADR-0013)",
-            "fire, after deploy()\nreturns",
-            "closed - non-SUCCESS\nor timeout -> FAILED,\nnever silently\ncompleted",
-            "poll budget (60s) untested\nagainst a genuinely slow\nor hung deploy",
+            "Push-confirmed-by-\nstatus check",
+            "After every push\nattempt",
+            "Closed - anything but\nan explicit success is\nfailed, never silently\nsuccessful",
+            "The wait time (60s)\nuntested against a\ngenuinely slow response",
         ],
         [
-            "Occurrence claim mutex\n(ADR-0003)",
-            "fire, before any\nCatalyst Center call",
-            "closed - O_CREAT|\nO_EXCL atomic, never\nfires twice",
-            "none known",
+            "One-claim-per-run\nmutex",
+            "Every time a job fires,\nbefore anything is\npushed",
+            "Closed - the same\nscheduled run can never\nbe carried out twice",
+            "None known",
         ],
         [
-            "Late-start tolerance\n(ADR-0002)",
-            "fire, before claiming",
-            "closed - outside\ntolerance -> MISSED,\nnever a stale run",
-            "none known",
+            "Late-start tolerance",
+            "Every time a job fires,\nbefore it's allowed to\nproceed",
+            "Closed - a run that's\ntoo late is recorded as\nmissed, never run late",
+            "None known",
         ],
     ]
     col_w = [3.4, 3.4, 3.4, 3.6]
@@ -1218,7 +1220,7 @@ def draw_guardrail_table():
             box(ax, cx, yy, w, row_h - 0.1, cell, color, fontsize=7.4)
 
     fig.suptitle(
-        "Guardrail summary: catalyst_job_scheduler (no approval gate, ADR-0001)",
+        "Guardrail summary: catalyst_job_scheduler - no separate approval step",
         fontsize=12.5,
         weight="bold",
         y=0.995,

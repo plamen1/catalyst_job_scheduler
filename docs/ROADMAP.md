@@ -1579,7 +1579,14 @@ test. Not reachable yet.
       there is no automated rollback to document; README.md's own
       "Rollback procedure" section states the manual inverse-template
       approach instead. Owner/on-call still TODO (see README.md's own
-      Owner section).
+      Owner section). **Retrofitted to automation-design doc 18's NE-
+      audience standard, 2026-12-28**: all seven `docs/pipelines/*.md`
+      files rewritten to the five fixed headings (Purpose, Scope,
+      Operation, Execution, End states); all diagram box/diamond text
+      in `generate_diagrams.py` reworded to plain English (no code
+      identifiers or ADR numbers inside shapes), diagrams regenerated
+      and visually inspected — this is the first project retrofitted
+      under doc 18, confirmed with the tool owner before merge.
 - [x] Risk tier assigned — **High**, see README.md's "Risk tier"
       section and ADR-0001 for why it deviates from this family's
       default High-risk shape (no approval gate).
