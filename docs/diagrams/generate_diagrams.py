@@ -863,7 +863,7 @@ def draw_stop_pipeline():
         y,
         8.0,
         0.8,
-        "Switch off and remove the job's own schedule",
+        "Switch off, delete the job's schedule files,\nand make the system forget it completely",
         COLORS["helper"],
         fontsize=7.6,
     )

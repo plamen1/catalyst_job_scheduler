@@ -34,7 +34,11 @@ touches the device itself.
    may be a different person than who originally armed it) — this
    record alone is enough to make the job final; nothing later will
    run it again, even if a later step below somehow fails.
-4. Switches off and removes the job's own schedule.
+4. Switches off the job's own schedule, deletes its underlying systemd
+   unit files from disk (not just disables them), then tells systemd
+   to forget the job completely — otherwise systemd would keep
+   reporting it as present-but-not-found instead of simply gone.
+   Nothing is left behind for this job on the system it ran on.
 5. Sends a notification that the job was stopped.
 
 ## Execution
